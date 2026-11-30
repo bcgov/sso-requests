@@ -246,7 +246,7 @@ const sendWithRetries = async (path: string, { method = 'GET', body, operation }
       }
 
       log.warn({ ...context, delayMs }, 'SDX call failed, retrying');
-      await sleep(delayMs);
+      void sleep(delayMs);
     }
   }
 };

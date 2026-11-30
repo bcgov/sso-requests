@@ -327,15 +327,15 @@ function FormTemplate({ currentUser, request, alert }: Props) {
     // Turning SDX off on a submitted integration that has SDX access revokes that access, so the user confirms it; a
     // cancel puts the form back as it was.
     if (wasSubmitted && request?.sdxEnabled && formData?.sdxEnabled && !newData?.sdxEnabled) {
-      confirmSdxDisable(formData);
+      void confirmSdxDisable(formData);
     }
 
     // If the form is applied and SDX is being enabled, load the SDX services for the client.
     if (isApplied && !formData?.sdxEnabled && newData?.sdxEnabled) {
-      loadSdxResources(true);
+      void loadSdxResources(true);
     }
 
-    throttleUpdate(processed);
+    void throttleUpdate(processed);
   };
 
   // The form as it was before SDX was turned off, restored if the user cancels.
@@ -700,7 +700,7 @@ function FormTemplate({ currentUser, request, alert }: Props) {
           content: `Request ID:${padStart(String(formData.id), 8, '0')} is successfully submitted!`,
         });
 
-        router.push({
+        await router.push({
           pathname: hasAppPermission(currentUser?.client_roles || [], appPermissions.VIEW_ADMIN_DASHBOARD)
             ? '/admin-dashboard'
             : '/my-dashboard',
