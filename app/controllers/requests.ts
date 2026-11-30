@@ -624,11 +624,6 @@ export const updateRequest = async (
         current.clientId = `${kebabCase(current.projectName)}-${id}`;
       }
 
-      // SDX related operations
-      if (process.env.NEXT_PUBLIC_INCLUDE_SDX_SERVICES === 'true' && usesSdxServices(current) && current?.sdxServices) {
-        await createSdxRequest(session, current);
-      }
-
       // Ensures requested client ID is not reserved
       if (!generatedClientId && (current.status === 'draft' || current.clientId !== originalData.clientId)) {
         assertClientIdNotReserved(current.clientId);
@@ -652,6 +647,12 @@ export const updateRequest = async (
           if (existingKeycloakClient) refuse();
         }
       }
+
+      // SDX related operations
+      if (process.env.NEXT_PUBLIC_INCLUDE_SDX_SERVICES === 'true' && usesSdxServices(current) && current?.sdxServices) {
+        await createSdxRequest(session, current);
+      }
+
       current.status = TRANSITIONS.submit.to;
       let environments = current.environments.concat();
 

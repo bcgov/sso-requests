@@ -24,6 +24,7 @@ import { cleanUpDatabaseTables } from './helpers/utils';
 import { clearMockAuth, createMockAuth } from './mocks/authenticate';
 import { Integration } from '@app/interfaces/Request';
 import { SDX_ENVIRONMENTS } from '@app/utils/constants';
+import { SDX_UNAVAILABLE_MESSAGE, clearSdxTokenCache } from '@app/utils/sdx-client';
 
 jest.mock('@app/keycloak/adminClient', () => {
   return {
@@ -51,6 +52,9 @@ const SDX_API = 'https://sdx.example.com/api';
 const SDX_TOKEN_URL = 'https://sdx.example.com/token';
 const NON_PRODUCTION_ENV = SDX_ENVIRONMENTS['sandbox']['non-production'];
 const PRODUCTION_ENV = SDX_ENVIRONMENTS['sandbox']['production'];
+
+// The shape SDX answers a successful access request with.
+const SUBMISSION_ID = '9f3c2f3a-1c1e-4c79-8e34-9f6f2b6b9d8a';
 
 const scope = (label: string) => ({ label, description: `${label} description` });
 
@@ -97,9 +101,20 @@ const selectedResourceServer = (environment: string, scopes: string[], overrides
 const jsonResponse = (data: any, ok = true) => ({
   ok,
   status: ok ? 200 : 500,
+  headers: new Headers(),
   json: async () => data,
   text: async () => JSON.stringify(data),
 });
+
+const statusResponse = (status: number, headers: Record<string, string> = {}) => ({
+  ok: false,
+  status,
+  headers: new Headers(headers),
+  json: async () => ({ message: `status ${status}` }),
+});
+
+// What undici's fetch throws when the connection fails.
+const networkError = (code: string) => Object.assign(new TypeError('fetch failed'), { cause: { code } });
 
 type SdxFetchOptions = {
   resourceServers?: Record<string, SDXResourceServer[]>;
@@ -108,16 +123,24 @@ type SdxFetchOptions = {
   accessRequestBody?: any;
   failOn?: (url: string) => boolean;
   subsystemStatus?: string;
+  /** Answers a call before the defaults do; return undefined to fall through. `attempt` counts calls per URL. */
+  respond?: (url: string, attempt: number) => any;
 };
 
 const fetchMock = jest.fn();
 global.fetch = fetchMock as any;
 
 const setUpSdxApi = (options: SdxFetchOptions = {}) => {
+  const attempts = new Map<string, number>();
   fetchMock.mockImplementation(async (url: string) => {
+    const attempt = (attempts.get(url) ?? 0) + 1;
+    attempts.set(url, attempt);
+    const override = options.respond?.(url, attempt);
+    if (override !== undefined) return override;
+
     if (options.failOn?.(url)) throw new Error('SDX API is unavailable');
 
-    if (url === SDX_TOKEN_URL) return jsonResponse({ access_token: 'sdx-access-token' });
+    if (url === SDX_TOKEN_URL) return jsonResponse({ access_token: 'sdx-access-token', expires_in: 300 });
 
     const parsed = new URL(url);
     const environment = parsed.searchParams.get('environment') || '';
@@ -132,7 +155,10 @@ const setUpSdxApi = (options: SdxFetchOptions = {}) => {
     }
 
     if (parsed.pathname.endsWith('/access-requests')) {
-      return jsonResponse(options.accessRequestBody ?? { submissionId: 'sdx-submission-1' }, options.accessRequestOk);
+      return jsonResponse(
+        options.accessRequestBody ?? { submissionId: SUBMISSION_ID, results: { claims: 'queued' } },
+        options.accessRequestOk,
+      );
     }
 
     if (parsed.pathname.match(/\/integrations\/\d+$/)) {
@@ -275,11 +301,14 @@ describe('SDX APIs', () => {
     process.env.NEXT_PUBLIC_APP_ENV = 'test';
     process.env.SDX_API = SDX_API;
     process.env.SDX_TOKEN_URL = SDX_TOKEN_URL;
+    // Retries happen without waiting; the backoff itself is not what these tests check.
+    process.env.SDX_RETRY_BASE_DELAY_MS = '0';
     await cleanUpDatabaseTables();
   });
 
   beforeEach(() => {
     jest.clearAllMocks();
+    clearSdxTokenCache();
     createMockAuth(TEAM_ADMIN_IDIR_USERID_01, TEAM_ADMIN_IDIR_EMAIL_01, ['sso-admin']);
     (getConfiguration as jest.Mock).mockResolvedValue({ jwks, issuer });
     (getUserById as jest.Mock).mockResolvedValue({
@@ -746,6 +775,241 @@ describe('SDX APIs', () => {
       expect(stored).toBeNull();
     });
 
+    describe('SDX outages', () => {
+      const requested = () => [selectedResourceServer(NON_PRODUCTION_ENV, ['patient.read'])];
+      const isAccessRequest = (url: string) => url.endsWith('/access-requests');
+      const tokenCalls = () => fetchMock.mock.calls.filter(([url]) => url === SDX_TOKEN_URL);
+      const accepted = (status: number, body: any) => ({ ...jsonResponse(body), status });
+
+      it('Retries a 503 from SDX and records the one submission that succeeds', async () => {
+        const integration = await buildSdxIntegration('sdx-outage-recovers');
+        setUpSdxApi({
+          respond: (url, attempt) => (isAccessRequest(url) && attempt <= 2 ? statusResponse(503) : undefined),
+        });
+
+        await createSdxRequest(adminSession, withSdxServices(integration, requested()));
+
+        expect(sdxApiCalls('/access-requests')).toHaveLength(3);
+        const stored = await models.SdxRequest.findAll({ where: { request_id: integration.id } });
+        expect(stored).toHaveLength(1);
+        const events = await models.event.findAll({
+          where: { requestId: integration.id, eventCode: 'sdx-request-create' },
+        });
+        expect(events.map((event: any) => event.outcome).sort()).toEqual(['requested', 'success']);
+      });
+
+      it.each([502, 503, 504])('Retries a POST that failed with %i', async (status) => {
+        const integration = await buildSdxIntegration(`sdx-outage-status-${status}`);
+        setUpSdxApi({
+          respond: (url, attempt) => (isAccessRequest(url) && attempt === 1 ? statusResponse(status) : undefined),
+        });
+
+        await createSdxRequest(adminSession, withSdxServices(integration, requested()));
+
+        expect(sdxApiCalls('/access-requests')).toHaveLength(2);
+      });
+
+      it('Retries a problem+json error from SDX, then succeeds', async () => {
+        const integration = await buildSdxIntegration('sdx-outage-problem');
+        const problem = {
+          ...statusResponse(502, { 'content-type': 'application/problem+json' }),
+          json: async () => ({ type: 'about:blank', title: 'Bad Gateway', status: 502, requestId: 'sdx-req-1' }),
+        };
+        setUpSdxApi({ respond: (url, attempt) => (isAccessRequest(url) && attempt === 1 ? problem : undefined) });
+
+        await createSdxRequest(adminSession, withSdxServices(integration, requested()));
+
+        expect(sdxApiCalls('/access-requests')).toHaveLength(2);
+      });
+
+      it.each(['ECONNREFUSED', 'ECONNRESET'])('Retries a POST whose connection failed with %s', async (code) => {
+        const integration = await buildSdxIntegration(`sdx-outage-${code}`);
+        setUpSdxApi({
+          respond: (url, attempt) => {
+            if (isAccessRequest(url) && attempt === 1) throw networkError(code);
+          },
+        });
+
+        await createSdxRequest(adminSession, withSdxServices(integration, requested()));
+
+        expect(sdxApiCalls('/access-requests')).toHaveLength(2);
+      });
+
+      it('Gives up after 5 retries and reports SDX as unavailable with a 422', async () => {
+        const integration = await buildSdxIntegration('sdx-outage-persistent');
+        setUpSdxApi({ respond: (url) => (isAccessRequest(url) ? statusResponse(503) : undefined) });
+
+        const result = createSdxRequest(adminSession, withSdxServices(integration, requested()));
+
+        await expect(result).rejects.toMatchObject({ status: 422, message: SDX_UNAVAILABLE_MESSAGE });
+        expect(sdxApiCalls('/access-requests')).toHaveLength(6);
+        expect(await models.SdxRequest.findOne({ where: { request_id: integration.id } })).toBeNull();
+      });
+
+      it.each([400, 401, 403, 404, 408, 409, 422, 429, 500])(
+        'Fails at once on a %i without resending it',
+        async (status) => {
+          const integration = await buildSdxIntegration(`sdx-outage-no-retry-${status}`);
+          setUpSdxApi({ respond: (url) => (isAccessRequest(url) ? statusResponse(status) : undefined) });
+
+          await expect(createSdxRequest(adminSession, withSdxServices(integration, requested()))).rejects.toThrow(
+            'Failed to process request for SDX services',
+          );
+          expect(sdxApiCalls('/access-requests')).toHaveLength(1);
+          expect(await models.SdxRequest.findOne({ where: { request_id: integration.id } })).toBeNull();
+        },
+      );
+
+      it('Fails at once on a misconfigured SDX URL, without calling it an outage', async () => {
+        const integration = await buildSdxIntegration('sdx-outage-bad-url');
+        setUpSdxApi({
+          respond: (url) => {
+            if (isAccessRequest(url)) {
+              throw Object.assign(new TypeError('Failed to parse URL from /access-requests'), {
+                cause: { code: 'ERR_INVALID_URL' },
+              });
+            }
+          },
+        });
+
+        await expect(createSdxRequest(adminSession, withSdxServices(integration, requested()))).rejects.toThrow(
+          'Failed to process request for SDX services',
+        );
+        expect(sdxApiCalls('/access-requests')).toHaveLength(1);
+      });
+
+      it.each([200, 201, 202])('Does not resend a POST SDX answered with %i', async (status) => {
+        const integration = await buildSdxIntegration(`sdx-outage-accepted-${status}`);
+        setUpSdxApi({
+          respond: (url) =>
+            isAccessRequest(url)
+              ? accepted(status, { submissionId: SUBMISSION_ID, results: { claims: 'queued' } })
+              : undefined,
+        });
+
+        await createSdxRequest(adminSession, withSdxServices(integration, requested()));
+
+        expect(sdxApiCalls('/access-requests')).toHaveLength(1);
+        const stored: any = await models.SdxRequest.findOne({ where: { request_id: integration.id } });
+        expect(stored.submission_id).toBe(SUBMISSION_ID);
+      });
+
+      it.each([
+        ['without a submission id', accepted(200, { results: { claims: 'queued' } })],
+        ['with a body that is not JSON', { ...accepted(200, {}), json: async () => JSON.parse('<html>') }],
+      ])('Fails without resending a 2xx %s, and stores nothing', async (_, response) => {
+        const integration = await buildSdxIntegration(`sdx-outage-unusable-${_.length}`);
+        setUpSdxApi({ respond: (url) => (isAccessRequest(url) ? response : undefined) });
+
+        await expect(createSdxRequest(adminSession, withSdxServices(integration, requested()))).rejects.toThrow(
+          'Failed to process request for SDX services',
+        );
+        expect(sdxApiCalls('/access-requests')).toHaveLength(1);
+        expect(await models.SdxRequest.findOne({ where: { request_id: integration.id } })).toBeNull();
+      });
+
+      it('Gives up at once when Retry-After is past the deadline', async () => {
+        const integration = await buildSdxIntegration('sdx-outage-retry-after');
+        setUpSdxApi({
+          respond: (url) => (isAccessRequest(url) ? statusResponse(503, { 'retry-after': '120' }) : undefined),
+        });
+
+        await expect(createSdxRequest(adminSession, withSdxServices(integration, requested()))).rejects.toMatchObject({
+          status: 422,
+          message: SDX_UNAVAILABLE_MESSAGE,
+        });
+        expect(sdxApiCalls('/access-requests')).toHaveLength(1);
+      });
+
+      it('Reports SDX as unavailable with a 422 when the catalog cannot be reached', async () => {
+        setUpSdxApi({
+          respond: (url) => {
+            if (url.includes('/resource-servers')) throw networkError('ENOTFOUND');
+          },
+        });
+
+        const result = await getSdxResourceServers();
+
+        expect(result.status).toBe(422);
+        expect(result.body.message).toBe(SDX_UNAVAILABLE_MESSAGE);
+        // Both environments, each tried once and retried 5 times.
+        expect(sdxApiCalls('/resource-servers')).toHaveLength(12);
+      });
+
+      describe('Token cache', () => {
+        it('Fetches one token for every SDX call of a submission', async () => {
+          const integration = await buildSdxIntegration('sdx-token-cached');
+
+          await createSdxRequest(adminSession, withSdxServices(integration, requested()));
+
+          // Catalog lookup, the POST and the subsystem status all share it.
+          expect(fetchMock.mock.calls.length).toBeGreaterThan(3);
+          expect(tokenCalls()).toHaveLength(1);
+        });
+
+        it('Reuses the token across requests until it nears expiry', async () => {
+          await getSdxResourceServers();
+          await getSdxResourceServers();
+          expect(tokenCalls()).toHaveLength(1);
+
+          const now = Date.now();
+          const clock = jest.spyOn(Date, 'now').mockReturnValue(now + 280_000);
+          try {
+            await getSdxResourceServers();
+          } finally {
+            clock.mockRestore();
+          }
+          expect(tokenCalls()).toHaveLength(2);
+        });
+
+        it('Does not cache a token without expires_in', async () => {
+          setUpSdxApi({
+            respond: (url) => (url === SDX_TOKEN_URL ? jsonResponse({ access_token: 'short-lived' }) : undefined),
+          });
+
+          await getSdxResourceServers();
+          await getSdxResourceServers();
+
+          // The two environments of one lookup still share an in-flight fetch; the next lookup fetches again.
+          expect(tokenCalls()).toHaveLength(2);
+        });
+
+        it('Drops the token after a 401 without resending, so the next call fetches a fresh one', async () => {
+          const integration = await buildSdxIntegration('sdx-token-401');
+          setUpSdxApi({
+            respond: (url, attempt) => (isAccessRequest(url) && attempt === 1 ? statusResponse(401) : undefined),
+          });
+
+          await expect(createSdxRequest(adminSession, withSdxServices(integration, requested()))).rejects.toThrow(
+            'Failed to process request for SDX services',
+          );
+          expect(sdxApiCalls('/access-requests')).toHaveLength(1);
+          expect(tokenCalls()).toHaveLength(1);
+
+          await createSdxRequest(adminSession, withSdxServices(integration, requested()));
+
+          expect(sdxApiCalls('/access-requests')).toHaveLength(2);
+          expect(tokenCalls()).toHaveLength(2);
+        });
+
+        it('Retries a timed-out token fetch, sharing it between concurrent calls', async () => {
+          setUpSdxApi({
+            respond: (url, attempt) => {
+              if (url === SDX_TOKEN_URL && attempt === 1) {
+                throw Object.assign(new Error('timed out'), { name: 'TimeoutError' });
+              }
+            },
+          });
+
+          const result = await getSdxResourceServers();
+
+          expect(result.status).toBe(200);
+          // Both environments wait on the same fetch, then on the same retry.
+          expect(tokenCalls()).toHaveLength(2);
+        });
+      });
+    });
+
     it('Rejects an access request without resource servers', async () => {
       const integration = await buildSdxIntegration('sdx-create-request-empty');
 
@@ -858,19 +1122,6 @@ describe('SDX APIs', () => {
 
       const [, options] = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/access-requests'))!;
       expect(JSON.parse(options.body).clientId).toBe('');
-    });
-
-    it('Falls back to an empty submission id when the SDX API omits it', async () => {
-      const integration = await buildSdxIntegration('sdx-create-request-no-submission-id');
-      setUpSdxApi({ accessRequestBody: {} });
-
-      await createSdxRequest(
-        adminSession,
-        withSdxServices(integration, [selectedResourceServer(NON_PRODUCTION_ENV, ['patient.read'])]),
-      );
-
-      const stored: any = await models.SdxRequest.findOne({ where: { request_id: integration.id } });
-      expect(stored.submission_id).toBe('');
     });
 
     it('Skips removal reconciliation when the integration is not yet applied', async () => {
@@ -1207,6 +1458,26 @@ describe('SDX APIs', () => {
         id: 'test-client',
       });
       expect(keycloak.addProtocolMapper).not.toHaveBeenCalled();
+    });
+
+    it('Fetches the SDX catalog once per approval, however many Keycloak environments it covers', async () => {
+      const integration = await buildSdxIntegration('sdx-approval-catalog-once');
+
+      await putSdxAllowedAccess(
+        integration.id,
+        {
+          integrationId: 1,
+          resourceServers: [
+            selectedResourceServer(NON_PRODUCTION_ENV, ['patient.read']),
+            selectedResourceServer(PRODUCTION_ENV, ['patient.read']),
+          ],
+        },
+        signToken(),
+      );
+
+      // dev, test and prod are all managed, but the catalog is one lookup per SDX environment.
+      expect(adminClientEnvironments()).toEqual(expect.arrayContaining(['dev', 'prod', 'test']));
+      expect(sdxApiCalls('/resource-servers')).toHaveLength(2);
     });
 
     it('Grants non-production scopes in the dev and test environments', async () => {

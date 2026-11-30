@@ -11,11 +11,18 @@ import { Integration } from '@app/interfaces/Request';
 import { getUserById } from '@app/queries/user';
 import { getPrivacyZoneURI } from '@app/utils/bcsc-client';
 import { SDX_ENVIRONMENTS } from '@app/utils/constants';
+import { isSdxUnavailableError, sdxRequest } from '@app/utils/sdx-client';
 import ClientRepresentation from '@keycloak/keycloak-admin-client/lib/defs/clientRepresentation';
 
 import { logger } from '@app/utils/logger';
 
 const log = logger.child({ module: 'controllers/sdx-services' });
+
+/** What SDX answers a successful access request with, e.g. `{ submissionId: '9f3c…', results: { claims: 'queued' } }`. */
+type SDXAccessRequestResponse = {
+  submissionId: string;
+  results?: Record<string, string>;
+};
 
 const tokenExchangerClientId = process.env.SDX_TOKEN_EXCH_CLIENT_ID || 'sdx-rg-pzgw';
 
@@ -29,26 +36,6 @@ const isProductionSdxEnvironment = (environment: string) => environment === getS
 
 const getScopeLabel = (scope: SDXResourceServer['services'][number]['scopes'][number]) =>
   typeof scope === 'string' ? scope : scope.label;
-
-const getToken = async () => {
-  return await fetch(process.env.SDX_TOKEN_URL || '', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/x-www-form-urlencoded',
-    },
-    body: new URLSearchParams({
-      grant_type: 'client_credentials',
-      client_id: process.env.SDX_CLIENT_ID || '',
-      client_secret: process.env.SDX_CLIENT_SECRET || '',
-    }),
-  })
-    .then((response) => response.json())
-    .then((data) => data.access_token)
-    .catch((error) => {
-      log.error({ err: error }, 'Error fetching SDX token');
-      throw new Error('Failed to fetch SDX token');
-    });
-};
 
 export const getSdxServicesForClient = async (
   session: Session,
@@ -67,47 +54,39 @@ export const getSdxServicesForClient = async (
   };
 
   try {
-    const token = await getToken();
     const resourceServersByEnvironment = await Promise.all(
-      Object.values(envs).map((env) =>
-        fetch(
-          `${process.env.SDX_API || ''}/integrations/${
-            current?.id
-          }/allowed-services?environment=${env}&status=${status}`,
-          {
-            headers: {
-              Authorization: `Bearer ${token}`,
-            },
-          },
-        )
-          .then((response) => response.json())
-          .then((response) => response.resourceServers as SDXResourceServer[]),
-      ),
+      Object.values(envs).map(async (environment) => {
+        // `status` comes from the query string, so it is encoded rather than spliced in.
+        const query = new URLSearchParams({ environment, status });
+        const response = await sdxRequest<{ resourceServers?: SDXResourceServer[] }>(
+          `/integrations/${current.id}/allowed-services?${query}`,
+          { operation: 'list-allowed-services' },
+        );
+        return response.resourceServers || [];
+      }),
     );
     data.resourceServers.push(...resourceServersByEnvironment.flat());
     return data;
   } catch (err) {
     log.error({ err }, 'Error fetching SDX services');
+    if (isSdxUnavailableError(err)) throw err;
     throw new Error('Failed to fetch SDX services');
   }
 };
 
 export const listSdxResourceServers = async (): Promise<SDXResourceServer[]> => {
   try {
-    const token = await getToken();
     const resourceServersByEnvironment = await Promise.all(
-      Object.values(getSdxEnvironments()).map(async (env) => {
-        const response = await fetch(`${process.env.SDX_API || ''}/resource-servers?environment=${env}`, {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        });
-        return (await response.json()) as SDXResourceServer[];
-      }),
+      Object.values(getSdxEnvironments()).map((environment) =>
+        sdxRequest<SDXResourceServer[]>(`/resource-servers?${new URLSearchParams({ environment })}`, {
+          operation: 'list-resource-servers',
+        }),
+      ),
     );
     return resourceServersByEnvironment.flat();
   } catch (err) {
     log.error({ err }, 'Error fetching SDX resource servers');
+    if (isSdxUnavailableError(err)) throw err;
     throw new Error('Failed to fetch SDX resource servers');
   }
 };
@@ -357,30 +336,29 @@ export const createSdxRequest = async (session: Session, request: Integration) =
     // scope sync below follows it; a failure there fails the request but not the recorded SDX submission.
     await audit.runAuditedOperation(
       { action: 'sdx-request-create', requestId: request.id, details: { services: { resourceServers } } },
+      // Retries stay inside the audited call, so one submission is one requested/outcome pair however many
+      // attempts it took. Anything short of a 2xx is sent again; a 2xx is never resent.
       async () => {
-        const response = await fetch(`${process.env.SDX_API || ''}/integrations/${request.id!}/access-requests`, {
+        const response = await sdxRequest<SDXAccessRequestResponse>(`/integrations/${request.id!}/access-requests`, {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${await getToken()}`,
-          },
-          body: JSON.stringify(sdxRequestData),
+          body: sdxRequestData,
+          operation: 'create-access-request',
         });
-
-        if (!response.ok) {
-          log.error(
-            { requestId: request.id, status: response.status, statusText: response.statusText },
-            'failed to create SDX request',
-          );
-          throw new Error('Failed to create SDX request');
+        // SDX accepted the request, so it is not sent again; without a submission id there is nothing to record.
+        if (!isNonEmptyString(response?.submissionId)) {
+          log.error({ requestId: request.id, response }, 'SDX accepted the access request without a submission id');
+          throw new Error('SDX response has no submissionId');
         }
-
-        return response.json();
+        log.info(
+          { requestId: request.id, submissionId: response.submissionId, results: response.results },
+          'SDX access request submitted',
+        );
+        return response;
       },
       {
         onSuccess: (transaction, responseData) =>
           createSdxAccessRequest(
-            responseData.submissionId || '',
+            responseData.submissionId,
             user?.displayName || '',
             request.id!,
             sdxRequestData,
@@ -407,7 +385,8 @@ export const createSdxRequest = async (session: Session, request: Integration) =
       }
     }
   } catch (error) {
-    log.error({ err: error }, 'error creating SDX request');
+    log.error({ err: error, requestId: request.id }, 'error creating SDX request');
+    if (isSdxUnavailableError(error)) throw error;
     throw new Error('Failed to process request for SDX services');
   }
 
@@ -526,9 +505,11 @@ export const processSdxWorkflowUpdates = async (requestId: number, data: SDXAcce
             }
           }
         }
+        // The catalog is the same for every Keycloak environment, so it is fetched once per callback.
+        const allSdxScopes = await listSdxScopeLabels();
         await Promise.all(
           Array.from(scopesByEnvironment, ([environment, scopes]) =>
-            manageKeycloakScopes(integrationData.clientId, environment, Array.from(scopes)),
+            manageKeycloakScopes(integrationData.clientId, environment, Array.from(scopes), allSdxScopes),
           ),
         );
       }
@@ -536,14 +517,23 @@ export const processSdxWorkflowUpdates = async (requestId: number, data: SDXAcce
   );
 };
 
-export const manageKeycloakScopes = async (clientId: string, environment: string, scopes: string[]) => {
-  const allSdxScopes = Array.from(
+/** Every scope label the SDX catalog offers, across both SDX environments. */
+const listSdxScopeLabels = async (): Promise<string[]> =>
+  Array.from(
     new Set(
       (await listSdxResourceServers()).flatMap((rs) =>
         (rs.services || []).flatMap((service) => (service.scopes || []).map((scope) => getScopeLabel(scope))),
       ),
     ),
   );
+
+/** `allSdxScopes` is every scope the SDX catalog offers; only those are ever removed from the client. */
+export const manageKeycloakScopes = async (
+  clientId: string,
+  environment: string,
+  scopes: string[],
+  allSdxScopes: string[],
+) => {
   const { kcAdminClient } = await getAdminClient({ serviceType: 'gold', environment });
   const result = await kcAdminClient.clients.find({ realm: 'standard', clientId });
 
@@ -620,21 +610,10 @@ export const manageKeycloakScopes = async (clientId: string, environment: string
 
 export const getSdxSubsystemStatus = async (requestId: number) => {
   try {
-    const response = await fetch(`${process.env.SDX_API || ''}/integrations/${requestId}`, {
-      headers: {
-        Authorization: `Bearer ${await getToken()}`,
-      },
-    });
-
-    if (!response.ok) {
-      log.error({ requestId, status: response.status, statusText: response.statusText }, 'failed to fetch SDX status');
-      throw new Error('Failed to fetch SDX status');
-    }
-
-    const data = await response.json();
-    return data;
+    return await sdxRequest<any>(`/integrations/${requestId}`, { operation: 'get-subsystem-status' });
   } catch (error) {
-    log.error({ err: error }, 'Error fetching SDX status');
+    log.error({ err: error, requestId }, 'Error fetching SDX status');
+    if (isSdxUnavailableError(error)) throw error;
     throw new Error('Failed to fetch SDX status');
   }
 };
