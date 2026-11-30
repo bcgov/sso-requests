@@ -19,6 +19,7 @@ import { SystemUnavailableMessage } from '@app/page-partials/my-dashboard/Messag
 import { TopAlert, withTopAlert } from '@app/layout/TopAlert';
 import { throttledIdirSearch } from '@app/utils/users';
 import DeleteModal from '@app/components/DeleteModal';
+import { deleteIntegrationMessage } from '@app/components/SdxRevokeAccessModal';
 import { appPermissions, hasAppPermission } from '@app/utils/authorize';
 import TableNew from '@app/components/TableNew';
 import ActionButton from '@app/components/ActionButton';
@@ -528,7 +529,7 @@ function AdminDashboard({ session, alert }: PageProps & { alert: TopAlert }) {
         projectName={selectedRequest?.projectName}
         onConfirm={confirmDelete}
         title="Confirm Deletion"
-        content="You are about to delete this integration request. This action cannot be undone."
+        content={deleteIntegrationMessage(selectedRequest)}
         openModal={showDeleteModal}
         handleCloseModal={() => setShowDeleteModal(false)}
       />

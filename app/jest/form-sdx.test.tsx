@@ -18,6 +18,7 @@ import { SDXResourceServer } from '@app/shared/interfaces';
 import { setUpRouter } from './utils/setup';
 import { SDX_ENVIRONMENTS } from '@app/utils/constants';
 import TopAlertProvider, { TopAlert } from 'layout/TopAlert';
+import { deleteIntegrationMessage } from 'components/SdxRevokeAccessModal';
 
 jest.mock('next/router', () => ({
   useRouter: jest.fn(),
@@ -924,38 +925,6 @@ describe('SDX Services Form', () => {
     expect(within(nonProductionPreview).getByText('patient.v2.read')).toBeInTheDocument();
   });
 
-  it('Does not offer catalog services without a version, nor select access without a version', async () => {
-    mockSdxResourceServersResponse = [
-      {
-        ...sampleSdxResourceServers[0],
-        services: [
-          { name: 'patient-api', title: 'Patient API', version: 'v1', scopes: [sdxScope('read')] },
-          { name: 'legacy-api', title: 'Legacy API', scopes: [sdxScope('legacy.read')] },
-          { name: 'records-api', title: 'Records API', version: '', scopes: [sdxScope('records.read')] },
-        ],
-      },
-    ];
-    mockSdxApprovedAccessResponse = {
-      clientId: 'sdx-client',
-      resourceServers: [
-        {
-          id: 'health-rs',
-          environment: SDX_ENVIRONMENTS['sandbox']['non-production'],
-          services: [{ name: 'patient-api', scopes: [sdxScope('read')] }],
-        },
-      ],
-    };
-    mockSdxPendingAccessResponse = emptySdxAllowedAccess;
-    await renderSdxForm({ status: 'applied' });
-
-    expect(scopeCheckbox('read')).not.toBeChecked();
-    expect(screen.queryByText('Legacy API')).toBeNull();
-    expect(screen.queryByLabelText('legacy.read')).toBeNull();
-    expect(screen.queryByText('Records API')).toBeNull();
-    expect(screen.queryByLabelText('records.read')).toBeNull();
-    expect(screen.getByRole('tab', { name: 'Non-Production (0)' })).toBeInTheDocument();
-  });
-
   it('Removes the SDX services stage when the SDX flag is turned off', async () => {
     await renderSdxForm();
 
@@ -973,6 +942,147 @@ describe('SDX Services Form', () => {
     expect(getSdxSubsytemStatus).toHaveBeenCalledWith(0);
     expect(getSdxAllowedAccessForClient).not.toHaveBeenCalledWith(expect.anything(), 0, 'approved');
     expect(getSdxAllowedAccessForClient).not.toHaveBeenCalledWith(expect.anything(), 0, 'pending');
+  });
+});
+
+describe('Disabling SDX services on an applied integration', () => {
+  const appliedRequest = {
+    id: 0,
+    serviceType: 'gold',
+    status: 'applied',
+    environments: ['dev', 'test', 'prod'],
+    protocol: 'oidc',
+    authType: 'browser-login',
+    publicAccess: true,
+    devIdps: ['bcservicescard'],
+    sdxEnabled: true,
+  };
+  const userSession = { email: 'user-session@gov.bc.ca', client_roles: [] };
+  const sdxCheckbox = () => screen.getByLabelText('Secure Data Exchange (SDX) Services') as HTMLInputElement;
+  const revokeModal = () => screen.getByTestId('sdx-revoke-access').closest('.modal-content') as HTMLElement;
+
+  const renderAndUncheckSdx = async (request: object = appliedRequest) => {
+    setUpRender(request, userSession);
+    await act(async () => {});
+    fireEvent.click(sandbox.basicInfoBox);
+    (getSdxAllowedAccessForClient as jest.Mock).mockClear();
+    await act(async () => {
+      fireEvent.click(sdxCheckbox());
+    });
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    setUpRouter('/', sandbox);
+    mockSdxResourceServersResponse = sampleSdxResourceServers;
+    mockSdxApprovedAccessResponse = sampleSdxApprovedAccess;
+    mockSdxPendingAccessResponse = sampleSdxPendingAccess;
+    mockSdxSubsytemStatusResponse = { status: 'registered' };
+  });
+
+  it('Lists the approved and pending access that disabling revokes, each in its own section', async () => {
+    await renderAndUncheckSdx();
+
+    const dialog = await screen.findByTestId('sdx-revoke-access');
+    const approved = within(dialog).getByTestId('sdx-revoke-approved');
+    const pending = within(dialog).getByTestId('sdx-revoke-pending');
+
+    expect(within(approved).getByText('Ministry of Health')).toBeInTheDocument();
+    expect(within(approved).getByText('Patient API')).toBeInTheDocument();
+    expect(within(approved).getByText('v1')).toBeInTheDocument();
+    expect(within(approved).getByText('patient.read')).toBeInTheDocument();
+    expect(within(approved).queryByText('patient.v2.read')).toBeNull();
+
+    expect(within(pending).getByText('v2')).toBeInTheDocument();
+    expect(within(pending).getByText('patient.v2.read')).toBeInTheDocument();
+    expect(within(pending).queryByText('patient.read')).toBeNull();
+
+    expect(within(dialog).getByText(/Re-enabling SDX services later does not restore this access/)).toBeInTheDocument();
+  });
+
+  it('Disables SDX once the user confirms', async () => {
+    await renderAndUncheckSdx();
+    await screen.findByTestId('sdx-revoke-approved');
+
+    await act(async () => {
+      fireEvent.click(within(revokeModal()).getByRole('button', { name: 'Disable SDX services' }));
+    });
+
+    await waitFor(() => expect(screen.queryByTestId('sdx-revoke-access')).toBeNull());
+    expect(sdxCheckbox().checked).toBe(false);
+    expect(screen.queryByTestId('stage-sdx-services')).toBeNull();
+  });
+
+  it('Puts SDX back on, with its stage, when the user cancels', async () => {
+    await renderAndUncheckSdx();
+    await screen.findByTestId('sdx-revoke-approved');
+
+    await act(async () => {
+      fireEvent.click(within(revokeModal()).getByRole('button', { name: 'Cancel' }));
+    });
+
+    await waitFor(() => expect(screen.queryByTestId('sdx-revoke-access')).toBeNull());
+    expect(sdxCheckbox().checked).toBe(true);
+    expect(screen.getByTestId('stage-sdx-services')).toBeInTheDocument();
+  });
+
+  it('Disables SDX without asking when the integration has no approved or pending access', async () => {
+    mockSdxApprovedAccessResponse = emptySdxAllowedAccess;
+    mockSdxPendingAccessResponse = emptySdxAllowedAccess;
+
+    await renderAndUncheckSdx();
+
+    await waitFor(() => expect(sdxCheckbox().checked).toBe(false));
+    expect(screen.queryByTestId('sdx-revoke-access')).toBeNull();
+  });
+
+  it('Still asks, and says the access could not be listed, when it cannot be loaded', async () => {
+    await renderAndUncheckSdx();
+    // Both lookups made for the dialog fail; once each, so later tests get the module mock back.
+    (getSdxAllowedAccessForClient as jest.Mock)
+      .mockImplementationOnce(() => Promise.resolve([null, new Error('down')]))
+      .mockImplementationOnce(() => Promise.resolve([null, new Error('down')]));
+    await act(async () => {
+      fireEvent.click(within(revokeModal()).getByRole('button', { name: 'Cancel' }));
+    });
+    await act(async () => {
+      fireEvent.click(sdxCheckbox());
+    });
+
+    const dialog = await screen.findByTestId('sdx-revoke-access');
+    expect(within(dialog).getByText(/could not be loaded/)).toBeInTheDocument();
+    expect(within(revokeModal()).getByRole('button', { name: 'Disable SDX services' })).toBeEnabled();
+  });
+
+  it('Does not ask on a draft, which was never submitted', async () => {
+    await renderAndUncheckSdx({ ...appliedRequest, status: 'draft' });
+
+    expect(screen.queryByTestId('sdx-revoke-access')).toBeNull();
+    expect(sdxCheckbox().checked).toBe(false);
+    expect(getSdxAllowedAccessForClient).not.toHaveBeenCalled();
+  });
+
+  it('Asks on a submitted integration whose last apply failed', async () => {
+    await renderAndUncheckSdx({ ...appliedRequest, status: 'applyFailed' });
+
+    expect(await screen.findByTestId('sdx-revoke-approved')).toBeInTheDocument();
+  });
+});
+
+describe('deleteIntegrationMessage', () => {
+  it.each<Integration['status']>(['applied', 'applyFailed', 'submitted'])(
+    'Warns that deleting a %s integration with SDX revokes its SDX access',
+    (status) => {
+      expect(deleteIntegrationMessage({ status, sdxEnabled: true })).toMatch(/All of its SDX access will be revoked/);
+    },
+  );
+
+  it.each<[Integration | undefined]>([
+    [{ status: 'applied', sdxEnabled: false } as Integration],
+    [{ status: 'draft', sdxEnabled: true } as Integration],
+    [undefined],
+  ])('Gives the plain delete message for %p', (request) => {
+    expect(deleteIntegrationMessage(request)).not.toMatch(/SDX/);
   });
 });
 

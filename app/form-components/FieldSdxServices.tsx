@@ -51,20 +51,6 @@ function asArray<T>(value: T[] | undefined | null): T[] {
   return Array.isArray(value) ? value : [];
 }
 
-/** Every SDX service has a version, so a catalog service without one is not offered for selection. */
-export function withoutVersionlessServices(resourceServers: SDXResourceServer[]): SDXResourceServer[] {
-  return asArray(resourceServers).map((resourceServer) =>
-    Array.isArray(resourceServer?.services)
-      ? {
-          ...resourceServer,
-          services: resourceServer.services.filter(
-            (service) => typeof service?.version === 'string' && service.version.trim() !== '',
-          ),
-        }
-      : resourceServer,
-  );
-}
-
 const ENVIRONMENT_VALUES =
   process.env.NEXT_PUBLIC_APP_ENV === 'production' ? SDX_ENVIRONMENTS['production'] : SDX_ENVIRONMENTS['sandbox'];
 
@@ -439,7 +425,7 @@ export default function FieldSdxServices(props: Readonly<FieldTemplateProps>) {
     formContext || {};
   const accessReady = (sdxAccessState ?? 'ready') === 'ready';
   const normalizedSdxServices = useMemo<SDXResourceServer[]>(
-    () => withoutVersionlessServices(Array.isArray(sdxResourceServers) ? sdxResourceServers : []),
+    () => asArray<SDXResourceServer>(sdxResourceServers),
     [sdxResourceServers],
   );
   const normalizedApprovedClientSdxServices = useMemo(

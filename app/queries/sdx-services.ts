@@ -3,7 +3,7 @@ import type { Transaction } from 'sequelize';
 import { SDXAccessRequest } from '@app/shared/interfaces';
 
 export const createSdxAccessRequest = async (
-  submissionId: number,
+  submissionId: string,
   userDisplayName: string,
   requestId: number,
   sdxRequestData: SDXAccessRequest,

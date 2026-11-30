@@ -26,7 +26,8 @@ jobs:
   build-and-push-image:
     permissions:
       contents: read
-    runs-on: ubuntu-24.04
+    runs-on:
+      group: bcgov-azure-lz-live-github-managed-runners # GitHub Managed Runners injected into an Azure VNet
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install CLI tools from OpenShift Mirror
