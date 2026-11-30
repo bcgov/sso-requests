@@ -1,7 +1,7 @@
 import type { SDXAccessRequest, SDXService, SDXServiceScope, Session } from '@app/shared/interfaces';
 import { SDXResourceServer } from '@app/shared/interfaces';
 import createHttpError from 'http-errors';
-import { getIntegrationById } from '@app/queries/request';
+import { getIntegrationById, isArchivedIntegration } from '@app/queries/request';
 import { authorizeIntegration } from '@app/queries/integrationAccess';
 import { audit } from '@app/queries/event';
 import { getAdminClient } from '@app/keycloak/adminClient';
@@ -32,7 +32,19 @@ const getSdxEnvironments = () => {
     : SDX_ENVIRONMENTS['sandbox'];
 };
 
-const isProductionSdxEnvironment = (environment: string) => environment === getSdxEnvironments().production;
+/**
+ * The Keycloak environments an SDX environment's access applies to: its production environment to prod, its
+ * non-production one to dev and test. Any other value, including the other deployment's codes, is unknown, so
+ * access is never put in the wrong environment by guessing.
+ */
+const keycloakEnvironmentsFor = (sdxEnvironment: unknown): string[] | undefined => {
+  if (typeof sdxEnvironment !== 'string') return undefined;
+  const environment = sdxEnvironment.trim().toLowerCase();
+  const { production, 'non-production': nonProduction } = getSdxEnvironments();
+  if (environment === production) return ['prod'];
+  if (environment === nonProduction) return ['dev', 'test'];
+  return undefined;
+};
 
 const getScopeLabel = (scope: SDXResourceServer['services'][number]['scopes'][number]) =>
   typeof scope === 'string' ? scope : scope.label;
@@ -91,45 +103,6 @@ export const listSdxResourceServers = async (): Promise<SDXResourceServer[]> => 
   }
 };
 
-const collectScopeLabelsByEnvironment = (resourceServers: SDXResourceServer[] = []) => {
-  const byEnvironment: { [environment: string]: Set<string> } = {};
-
-  for (const rs of resourceServers) {
-    for (const service of rs.services || []) {
-      for (const scope of service.scopes || []) {
-        if (!byEnvironment[rs.environment]) byEnvironment[rs.environment] = new Set();
-        byEnvironment[rs.environment].add(getScopeLabel(scope));
-      }
-    }
-  }
-
-  return byEnvironment;
-};
-
-/**
- * Compares the existing access state against the new state and returns, per environment, the scope labels that are
- * no longer requested. Keycloak holds one client scope per label, so a label still requested by any resource server,
- * service or version in the same environment is kept: removing it for a dropped or re-versioned entry would revoke
- * access that is still requested.
- */
-export const getRemovedScopes = (
-  existingResourceServers: SDXResourceServer[] = [],
-  newResourceServers: SDXResourceServer[] = [],
-): { [environment: string]: string[] } => {
-  const existingByEnvironment = collectScopeLabelsByEnvironment(existingResourceServers);
-  const newByEnvironment = collectScopeLabelsByEnvironment(newResourceServers);
-
-  const removedByEnv: { [environment: string]: string[] } = {};
-
-  for (const [environment, labels] of Object.entries(existingByEnvironment)) {
-    const retained = newByEnvironment[environment] || new Set<string>();
-    const removedLabels = Array.from(labels).filter((label) => !retained.has(label));
-    if (removedLabels.length > 0) removedByEnv[environment] = removedLabels;
-  }
-
-  return removedByEnv;
-};
-
 type AdminClient = Awaited<ReturnType<typeof getAdminClient>>['kcAdminClient'];
 
 // SDX grants its scopes as optional client scopes, so only those are ever removed. Default scopes are left alone.
@@ -155,28 +128,6 @@ const removeOptionalClientScopes = (
         }),
       ),
   );
-
-const removeSdxAccessByScopes = async (clientId: string, environment: string, scopes: string[]) => {
-  const { kcAdminClient } = await getAdminClient({ serviceType: 'gold', environment });
-  const result = await kcAdminClient.clients.find({ realm: 'standard', clientId });
-
-  if (!result || result.length === 0) {
-    log.info({ clientId, environment }, 'client not found in Keycloak, skipping scope removal');
-    return;
-  }
-
-  const client = result[0];
-  const optionalScopeIds = await listOptionalClientScopeIds(kcAdminClient, client.id!);
-
-  await removeOptionalClientScopes(kcAdminClient, client.id!, optionalScopeIds, scopes);
-};
-
-const removeSdxAccessFromKeycloak = async (clientId: string, environment: string, scopes: string[]) => {
-  const keycloakEnvironments = isProductionSdxEnvironment(environment) ? ['prod'] : ['dev', 'test'];
-  await Promise.all(
-    keycloakEnvironments.map((keycloakEnvironment) => removeSdxAccessByScopes(clientId, keycloakEnvironment, scopes)),
-  );
-};
 
 const catalogKey = (...parts: string[]) => parts.join('###');
 
@@ -307,54 +258,74 @@ export const validateSdxResourceServers = async (requested: SDXResourceServer[])
   return Array.from(validated.values());
 };
 
-export const createSdxRequest = async (session: Session, request: Integration) => {
-  // Rejected before anything is sent to SDX or recorded, so a bad request leaves no audit row.
-  if (!request.sdxServices) throw new createHttpError.BadRequest('SDX services cannot be empty');
-  if ((request.sdxServices.resourceServers || []).length === 0) {
-    throw new createHttpError.BadRequest('SDX resource servers cannot be empty');
+/** The access request SDX receives. An empty `resourceServers` asks SDX to revoke all of the integration's access. */
+const buildSdxRequestData = async (session: Session, request: Integration, resourceServers: SDXResourceServer[]) => {
+  const user = await getUserById(session.user?.id || 0, { raw: true });
+  const privacyZoneUri = await getPrivacyZoneURI('prod', request.bcscPrivacyZone || '');
+  const sdxRequestData = {
+    integrationId: request.id!,
+    resourceServers,
+    requester: {
+      displayName: user?.displayName || '',
+      email: user?.idirEmail || '',
+    },
+    clientId: request.clientId || '',
+    policyVersion: 'SDX.R1.00',
+    privacyZone: privacyZoneUri,
+  };
+  return { user, sdxRequestData };
+};
+
+const postSdxAccessRequest = async (requestId: number, sdxRequestData: object) => {
+  const response = await sdxRequest<SDXAccessRequestResponse>(`/integrations/${requestId}/access-requests`, {
+    method: 'POST',
+    body: sdxRequestData,
+    operation: 'create-access-request',
+  });
+  // SDX accepted the request, so it is not sent again; without a submission id there is nothing to record.
+  if (!isNonEmptyString(response?.submissionId)) {
+    log.error({ requestId, response }, 'SDX accepted the access request without a submission id');
+    throw new Error('SDX response has no submissionId');
   }
-  const resourceServers = await validateSdxResourceServers(request.sdxServices.resourceServers);
-  if (resourceServers.length === 0) throw new createHttpError.BadRequest('SDX resource servers cannot be empty');
+  log.info(
+    { requestId, submissionId: response.submissionId, results: response.results },
+    'SDX access request submitted',
+  );
+  return response;
+};
 
+const hasSdxAccess = (resourceServers: SDXResourceServer[] = []) =>
+  resourceServers.some((resourceServer) => (resourceServer.services || []).some((service) => service.scopes?.length));
+
+export type SdxRevokeReason = 'sdx-disabled' | 'integration-deleted';
+
+/**
+ * Asks SDX to revoke all of an applied integration's SDX access by sending it an access request with no resource
+ * servers. Nothing is sent when the integration has no approved or pending access.
+ *
+ * The Keycloak client keeps its scopes until SDX has revoked the access: SDX confirms it with a callback carrying
+ * no resource servers, and processSdxWorkflowUpdates removes the scopes then.
+ */
+export const revokeSdxAccess = async (session: Session, request: Integration, reason: SdxRevokeReason) => {
   try {
-    const user = await getUserById(session.user?.id || 0, { raw: true });
+    const [approved, pending] = await Promise.all([
+      getSdxServicesForClient(session, request.id!, 'approved'),
+      getSdxServicesForClient(session, request.id!, 'pending'),
+    ]);
+    if (!hasSdxAccess(approved.resourceServers) && !hasSdxAccess(pending.resourceServers)) {
+      log.info({ requestId: request.id, reason }, 'no SDX access to revoke');
+      return { revoked: false };
+    }
 
-    const privacyZoneUri = await getPrivacyZoneURI('prod', request.bcscPrivacyZone || '');
-    const sdxRequestData = {
-      integrationId: request.id!,
-      resourceServers,
-      requester: {
-        displayName: user?.displayName || '',
-        email: user?.idirEmail || '',
-      },
-      clientId: request.clientId || '',
-      policyVersion: 'SDX.R1.00',
-      privacyZone: privacyZoneUri,
-    };
+    const { user, sdxRequestData } = await buildSdxRequestData(session, request, []);
 
-    // The access request row mirrors what SDX accepted, so it commits with the success event. The Keycloak
-    // scope sync below follows it; a failure there fails the request but not the recorded SDX submission.
     await audit.runAuditedOperation(
-      { action: 'sdx-request-create', requestId: request.id, details: { services: { resourceServers } } },
-      // Retries stay inside the audited call, so one submission is one requested/outcome pair however many
-      // attempts it took. Anything short of a 2xx is sent again; a 2xx is never resent.
-      async () => {
-        const response = await sdxRequest<SDXAccessRequestResponse>(`/integrations/${request.id!}/access-requests`, {
-          method: 'POST',
-          body: sdxRequestData,
-          operation: 'create-access-request',
-        });
-        // SDX accepted the request, so it is not sent again; without a submission id there is nothing to record.
-        if (!isNonEmptyString(response?.submissionId)) {
-          log.error({ requestId: request.id, response }, 'SDX accepted the access request without a submission id');
-          throw new Error('SDX response has no submissionId');
-        }
-        log.info(
-          { requestId: request.id, submissionId: response.submissionId, results: response.results },
-          'SDX access request submitted',
-        );
-        return response;
+      {
+        action: 'sdx-access-revoke',
+        requestId: request.id,
+        details: { reason, approved: approved.resourceServers, pending: pending.resourceServers },
       },
+      () => postSdxAccessRequest(request.id!, sdxRequestData),
       {
         onSuccess: (transaction, responseData) =>
           createSdxAccessRequest(
@@ -368,22 +339,49 @@ export const createSdxRequest = async (session: Session, request: Integration) =
       },
     );
 
-    await initializeScopes(resourceServers);
+    return { revoked: true };
+  } catch (error) {
+    log.error({ err: error, requestId: request.id, reason }, 'error revoking SDX access');
+    if (isSdxUnavailableError(error)) throw error;
+    throw new Error('Failed to revoke the SDX access of this integration');
+  }
+};
 
-    // If the request is already applied, we need to check for removed scopes and remove them from Keycloak
-    if (request.status === 'applied') {
-      const subSystem = await getSdxSubsystemStatus(request.id!);
+export const createSdxRequest = async (session: Session, request: Integration) => {
+  // Rejected before anything is sent to SDX or recorded, so a bad request leaves no audit row.
+  if (!request.sdxServices) throw new createHttpError.BadRequest('SDX services cannot be empty');
+  if ((request.sdxServices.resourceServers || []).length === 0) {
+    throw new createHttpError.BadRequest('SDX resource servers cannot be empty');
+  }
+  const resourceServers = await validateSdxResourceServers(request.sdxServices.resourceServers);
+  if (resourceServers.length === 0) throw new createHttpError.BadRequest('SDX resource servers cannot be empty');
 
-      if (subSystem?.status === 'registered') {
-        const existingSdxAccess = await getSdxServicesForClient(session, request.id!, 'approved');
-        const removedScopesByEnv = getRemovedScopes(existingSdxAccess.resourceServers, resourceServers);
-        await Promise.all(
-          Object.entries(removedScopesByEnv).map(([sdxEnvironment, scopes]) =>
-            removeSdxAccessFromKeycloak(existingSdxAccess.clientId, sdxEnvironment, scopes),
+  try {
+    const { user, sdxRequestData } = await buildSdxRequestData(session, request, resourceServers);
+
+    // The access request row mirrors what SDX accepted, so it commits with the success event. The Keycloak
+    // scope sync below follows it; a failure there fails the request but not the recorded SDX submission.
+    await audit.runAuditedOperation(
+      { action: 'sdx-request-create', requestId: request.id, details: { services: { resourceServers } } },
+      // Retries stay inside the audited call, so one submission is one requested/outcome pair however many
+      // attempts it took. Only an outage is retried; a 2xx is never resent.
+      () => postSdxAccessRequest(request.id!, sdxRequestData),
+      {
+        onSuccess: (transaction, responseData) =>
+          createSdxAccessRequest(
+            responseData.submissionId,
+            user?.displayName || '',
+            request.id!,
+            sdxRequestData,
+            transaction,
           ),
-        );
-      }
-    }
+        successDetails: (responseData) => ({ submissionId: responseData.submissionId }),
+      },
+    );
+
+    // Scopes the request no longer asks for stay on the client until SDX revokes them: its callback carries the
+    // full approved access, and processSdxWorkflowUpdates removes what is no longer in it.
+    await initializeScopes(resourceServers);
   } catch (error) {
     log.error({ err: error, requestId: request.id }, 'error creating SDX request');
     if (isSdxUnavailableError(error)) throw error;
@@ -416,13 +414,13 @@ const initializeScopes = async (resourceServers: SDXResourceServer[]) => {
     }
   }
 
+  // The resource servers were rebuilt from the SDX catalog, so their environments are always known ones.
   await Promise.all(
-    Object.entries(sdxScopes).map(([environment, scopes]) => {
-      if (isProductionSdxEnvironment(environment)) {
-        return keycloakSyncScopes('prod', 'standard', Array.from(scopes));
-      }
-      return Promise.all(['dev', 'test'].map((env) => keycloakSyncScopes(env, 'standard', Array.from(scopes))));
-    }),
+    Object.entries(sdxScopes).flatMap(([environment, scopes]) =>
+      (keycloakEnvironmentsFor(environment) || []).map((env) =>
+        keycloakSyncScopes(env, 'standard', Array.from(scopes)),
+      ),
+    ),
   );
 };
 
@@ -460,7 +458,66 @@ const keycloakSyncScopes = async (environment: string, realmName: string, scopes
   );
 };
 
+/**
+ * Checks the shape of an SDX callback before anything is changed. The callback carries the integration's full
+ * approved access, so a missing list or an environment this deployment doesn't know would otherwise be read as
+ * access being revoked: both are refused instead.
+ */
+const assertValidCallback = (data: SDXAccessRequest) => {
+  const resourceServers: unknown = data?.resourceServers;
+  if (!Array.isArray(resourceServers)) {
+    throw new createHttpError.BadRequest('Invalid SDX callback: resourceServers must be an array');
+  }
+
+  const invalid: string[] = [];
+  resourceServers.forEach((rs, index) => {
+    const path = `resourceServers[${index}]`;
+    if (!rs || typeof rs !== 'object') {
+      invalid.push(path);
+      return;
+    }
+    if (!keycloakEnvironmentsFor(rs.environment)) invalid.push(`${path}.environment`);
+    if (rs.services !== undefined && rs.services !== null && !Array.isArray(rs.services)) {
+      invalid.push(`${path}.services`);
+      return;
+    }
+    (rs.services || []).forEach((service: any, serviceIndex: number) => {
+      if (service?.scopes !== undefined && service?.scopes !== null && !Array.isArray(service.scopes)) {
+        invalid.push(`${path}.services[${serviceIndex}].scopes`);
+      }
+    });
+  });
+
+  if (invalid.length > 0) {
+    throw new createHttpError.BadRequest(`Invalid SDX callback: ${invalid.join(', ')}`);
+  }
+};
+
+/** The approved scope labels in a callback, by Keycloak environment. Empty when SDX approved nothing. */
+const approvedScopesByEnvironment = (resourceServers: SDXResourceServer[]) => {
+  const scopesByEnvironment = new Map<string, Set<string>>();
+  for (const rs of resourceServers) {
+    const labels = (rs.services || []).flatMap((service) => (service?.scopes || []).map(getScopeLabel));
+    if (labels.length === 0) continue;
+    for (const environment of keycloakEnvironmentsFor(rs.environment)!) {
+      const scopes = scopesByEnvironment.get(environment) || new Set<string>();
+      labels.forEach((label) => scopes.add(label));
+      scopesByEnvironment.set(environment, scopes);
+    }
+  }
+  return scopesByEnvironment;
+};
+
+const KEYCLOAK_ENVIRONMENTS = ['dev', 'test', 'prod'];
+
 export const processSdxWorkflowUpdates = async (requestId: number, data: SDXAccessRequest) => {
+  assertValidCallback(data);
+  const scopesByEnvironment = approvedScopesByEnvironment(data.resourceServers);
+  // A callback approving nothing is SDX confirming that it revoked all of the integration's access, after SDX was
+  // turned off on it or it was deleted. That access is removed whatever the integration's state, since it may
+  // arrive while the change is still being applied; only granting access needs a live integration with SDX on.
+  const revokesAll = scopesByEnvironment.size === 0;
+
   const integrationData = await getIntegrationById(requestId, [
     'id',
     'environments',
@@ -470,14 +527,19 @@ export const processSdxWorkflowUpdates = async (requestId: number, data: SDXAcce
   ]);
 
   if (!integrationData) {
+    // A deleted integration's Keycloak client is removed with it, so there is no access left to take away.
+    if (revokesAll && (await isArchivedIntegration(requestId))) {
+      log.info({ requestId }, 'SDX revoked the access of a deleted integration, nothing to remove');
+      return;
+    }
     throw new Error(`Integration with ID ${requestId} not found`);
   }
 
-  if (!integrationData.sdxEnabled) {
+  if (!revokesAll && !integrationData.sdxEnabled) {
     throw new Error(`SDX is not enabled for integration with ID ${requestId}`);
   }
 
-  if (integrationData.status !== 'applied') {
+  if (!revokesAll && integrationData.status !== 'applied') {
     throw new Error(`Integration with ID ${requestId} is not in applied state`);
   }
 
@@ -489,30 +551,20 @@ export const processSdxWorkflowUpdates = async (requestId: number, data: SDXAcce
       details: { resourceServers: data.resourceServers },
     },
     async () => {
-      if (data.resourceServers && data.resourceServers.length > 0) {
-        const scopesByEnvironment = new Map<string, Set<string>>();
-        for (const rs of data.resourceServers) {
-          for (const service of rs.services || []) {
-            if (service.scopes && service.scopes.length > 0) {
-              const environments = isProductionSdxEnvironment(rs.environment) ? ['prod'] : ['dev', 'test'];
-              for (const environment of environments) {
-                const scopes = scopesByEnvironment.get(environment) || new Set<string>();
-                for (const scope of service.scopes.map(getScopeLabel)) {
-                  scopes.add(scope);
-                }
-                scopesByEnvironment.set(environment, scopes);
-              }
-            }
-          }
-        }
-        // The catalog is the same for every Keycloak environment, so it is fetched once per callback.
-        const allSdxScopes = await listSdxScopeLabels();
-        await Promise.all(
-          Array.from(scopesByEnvironment, ([environment, scopes]) =>
-            manageKeycloakScopes(integrationData.clientId, environment, Array.from(scopes), allSdxScopes),
+      // A callback carries the integration's full approved access, so every Keycloak environment is reconciled to
+      // it: one the callback has no scopes for loses all of its SDX scopes.
+      // The catalog is the same for every Keycloak environment, so it is fetched once per callback.
+      const allSdxScopes = await listSdxScopeLabels();
+      await Promise.all(
+        KEYCLOAK_ENVIRONMENTS.map((environment) =>
+          manageKeycloakScopes(
+            integrationData.clientId,
+            environment,
+            Array.from(scopesByEnvironment.get(environment) || []),
+            allSdxScopes,
           ),
-        );
-      }
+        ),
+      );
     },
   );
 };

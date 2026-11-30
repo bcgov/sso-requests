@@ -1,18 +1,15 @@
 import Switch from 'react-switch';
-import { useState } from 'react';
 import { WidgetProps } from '@rjsf/utils/lib/types';
 
 function SwitchWidget(props: WidgetProps) {
   const { id, disabled, value, readonly, onChange } = props;
-  const [checked, setChecked] = useState(value === undefined ? props.schema.default : value);
+  // Follows the form's value rather than keeping its own, so a value the form sets or puts back shows here too.
+  const checked = Boolean(value === undefined ? props.schema.default : value);
   return (
     <div style={{ display: 'flex' }}>
       <Switch
         checked={checked}
-        onChange={() => {
-          setChecked(!checked);
-          onChange(!checked);
-        }}
+        onChange={() => onChange(!checked)}
         onColor="#C3E3FC"
         onHandleColor="#2A6FBE"
         handleDiameter={30}

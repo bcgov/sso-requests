@@ -6,11 +6,12 @@ import { getAdminClient } from '@app/keycloak/adminClient';
 import { getUserById } from '@app/queries/user';
 import { getPrivacyZoneURI } from '@app/utils/bcsc-client';
 import * as sdxServices from '@app/controllers/sdx-services';
-import { getRemovedScopes, getSdxSubsystemStatus } from '@app/controllers/sdx-services';
+import { getSdxSubsystemStatus } from '@app/controllers/sdx-services';
 import { systemActor, userActor, withActor } from '@sso/audit/server';
 import { SDXResourceServer, Session } from '@app/shared/interfaces';
 import { TEAM_ADMIN_IDIR_EMAIL_01, TEAM_ADMIN_IDIR_USERID_01 } from './helpers/fixtures';
 import { buildIntegration } from './helpers/modules/common';
+import { deleteIntegration, updateIntegration } from './helpers/modules/integrations';
 import {
   deleteSdxAllowedAccess,
   getSdxAllowedAccess,
@@ -643,8 +644,8 @@ describe('SDX APIs', () => {
       ).toBeNull();
     });
 
-    it('Removes the previously approved scopes that are no longer requested', async () => {
-      const integration = await buildSdxIntegration('sdx-create-request-removal');
+    it('Keeps the scopes the request no longer asks for until SDX confirms it', async () => {
+      const integration = await buildSdxIntegration('sdx-create-request-keeps-dropped-scopes');
       setUpSdxApi({
         subsystemStatus: 'registered',
         allowedServices: {
@@ -663,84 +664,11 @@ describe('SDX APIs', () => {
         withSdxServices(integration, [selectedResourceServer(NON_PRODUCTION_ENV, ['patient.read'])]),
       );
 
-      expect(keycloak.delOptionalClientScope).toHaveBeenCalledTimes(2);
-      expect(keycloak.delOptionalClientScope).toHaveBeenCalledWith({
-        id: 'kc-client-uuid',
-        realm: 'standard',
-        clientScopeId: 'patient.write',
-      });
-      expect(adminClientEnvironments()).toEqual(expect.arrayContaining(['dev', 'test']));
-    });
-
-    it('Does not remove a previously approved scope the client holds as a default scope', async () => {
-      const integration = await buildSdxIntegration('sdx-create-request-default-scope');
-      setUpSdxApi({
-        subsystemStatus: 'registered',
-        allowedServices: {
-          [`${NON_PRODUCTION_ENV}:approved`]: [
-            selectedResourceServer(NON_PRODUCTION_ENV, ['patient.read', 'patient.write']),
-          ],
-        },
-      });
-      setUpKeycloak({
-        existingClientScopes: ['patient.read', 'patient.write'],
-        existingDefaultClientScopes: ['patient.write'],
-        existingOptionalClientScopes: ['patient.read'],
-      });
-
-      await createSdxRequest(
-        adminSession,
-        withSdxServices(integration, [selectedResourceServer(NON_PRODUCTION_ENV, ['patient.read'])]),
-      );
-
-      expect(keycloak.delDefaultClientScope).not.toHaveBeenCalled();
+      // SDX's callback carries the full approved access and removes patient.write once SDX has revoked it.
       expect(keycloak.delOptionalClientScope).not.toHaveBeenCalled();
-    });
-
-    it('Does not remove scopes that are still requested', async () => {
-      const integration = await buildSdxIntegration('sdx-create-request-no-removal');
-      setUpSdxApi({
-        subsystemStatus: 'registered',
-        allowedServices: {
-          [`${NON_PRODUCTION_ENV}:approved`]: [selectedResourceServer(NON_PRODUCTION_ENV, ['patient.read'])],
-        },
-      });
-      setUpKeycloak({ existingDefaultClientScopes: ['patient.read'] });
-
-      await createSdxRequest(
-        adminSession,
-        withSdxServices(integration, [selectedResourceServer(NON_PRODUCTION_ENV, ['patient.read', 'patient.write'])]),
-      );
-
       expect(keycloak.delDefaultClientScope).not.toHaveBeenCalled();
-    });
-
-    it('Does not remove an approved scope whose label is still requested under another version', async () => {
-      const integration = await buildSdxIntegration('sdx-create-request-version-change');
-      const requestedVersion = (version: string) =>
-        selectedResourceServer(NON_PRODUCTION_ENV, [], {
-          services: [{ name: 'patient-api', version, scopes: ['patient.read'] }],
-        });
-      setUpSdxApi({
-        subsystemStatus: 'registered',
-        resourceServers: {
-          [NON_PRODUCTION_ENV]: [
-            {
-              ...nonProductionResourceServer,
-              services: [
-                { name: 'patient-api', version: 'v1', scopes: [scope('patient.read')] },
-                { name: 'patient-api', version: 'v2', scopes: [scope('patient.read')] },
-              ],
-            },
-          ],
-        },
-        allowedServices: { [`${NON_PRODUCTION_ENV}:approved`]: [requestedVersion('v1')] },
-      });
-      setUpKeycloak({ existingClientScopes: ['patient.read'], existingOptionalClientScopes: ['patient.read'] });
-
-      await createSdxRequest(adminSession, withSdxServices(integration, [requestedVersion('v2')]));
-
-      expect(keycloak.delOptionalClientScope).not.toHaveBeenCalled();
+      expect(sdxApiCalls('/allowed-services')).toHaveLength(0);
+      expect(fetchMock.mock.calls.some(([url]) => /\/integrations\/\d+$/.test(String(url)))).toBe(false);
     });
 
     it('Creates the keycloak client scopes that do not exist yet', async () => {
@@ -1123,147 +1051,6 @@ describe('SDX APIs', () => {
       const [, options] = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/access-requests'))!;
       expect(JSON.parse(options.body).clientId).toBe('');
     });
-
-    it('Skips removal reconciliation when the integration is not yet applied', async () => {
-      const integration = await buildSdxIntegration('sdx-create-request-not-applied', { status: 'submitted' });
-
-      await createSdxRequest(
-        adminSession,
-        withSdxServices(integration, [selectedResourceServer(NON_PRODUCTION_ENV, ['patient.read'])]),
-      );
-
-      expect(fetchMock.mock.calls.some(([url]) => /\/integrations\/\d+$/.test(String(url)))).toBe(false);
-      expect(sdxApiCalls('/allowed-services')).toHaveLength(0);
-      expect(keycloak.delDefaultClientScope).not.toHaveBeenCalled();
-    });
-
-    it('Skips removal reconciliation when the SDX subsystem is not registered', async () => {
-      const integration = await buildSdxIntegration('sdx-create-request-not-registered');
-      setUpSdxApi({ subsystemStatus: 'not-registered' });
-
-      await createSdxRequest(
-        adminSession,
-        withSdxServices(integration, [selectedResourceServer(NON_PRODUCTION_ENV, ['patient.read'])]),
-      );
-
-      expect(sdxApiCalls('/allowed-services')).toHaveLength(0);
-      expect(keycloak.delDefaultClientScope).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('getRemovedScopes', () => {
-    const existing = [
-      {
-        id: 'health-rs',
-        environment: NON_PRODUCTION_ENV,
-        services: [
-          { name: 'patient-api', version: 'v1', scopes: ['patient.read', 'patient.write'] },
-          { name: 'patient-api', version: 'v2', scopes: ['patient.v2.read'] },
-        ],
-      },
-      {
-        id: 'finance-rs',
-        environment: PRODUCTION_ENV,
-        services: [{ name: 'payment-api', version: 'v1', scopes: ['payment.read'] }],
-      },
-    ] as unknown as SDXResourceServer[];
-
-    it('Returns nothing when the access is unchanged', () => {
-      expect(getRemovedScopes(existing, existing)).toEqual({});
-    });
-
-    it('Detects a removed scope, version, service and resource server per environment', () => {
-      const removed = getRemovedScopes(existing, [
-        {
-          id: 'health-rs',
-          environment: NON_PRODUCTION_ENV,
-          services: [{ name: 'patient-api', version: 'v1', scopes: ['patient.read'] }],
-        },
-      ] as unknown as SDXResourceServer[]);
-
-      expect(removed[NON_PRODUCTION_ENV].sort()).toEqual(['patient.v2.read', 'patient.write']);
-      expect(removed[PRODUCTION_ENV]).toEqual(['payment.read']);
-    });
-
-    it('Returns every existing scope when the access is cleared', () => {
-      expect(getRemovedScopes(existing, [])).toEqual({
-        [NON_PRODUCTION_ENV]: ['patient.read', 'patient.write', 'patient.v2.read'],
-        [PRODUCTION_ENV]: ['payment.read'],
-      });
-    });
-
-    it('Returns nothing when there was no previous access', () => {
-      expect(getRemovedScopes([], existing)).toEqual({});
-      expect(getRemovedScopes(undefined, undefined)).toEqual({});
-    });
-
-    it('Ignores malformed resource servers and services when comparing scopes', () => {
-      const malformed = [
-        { id: 'broken-rs', environment: NON_PRODUCTION_ENV, services: undefined } as any,
-        {
-          id: 'health-rs',
-          environment: NON_PRODUCTION_ENV,
-          services: [{ name: 'patient-api', version: 'v1', scopes: ['patient.read'] }],
-        },
-      ] as SDXResourceServer[];
-
-      expect(getRemovedScopes(existing, malformed)).toEqual({
-        [NON_PRODUCTION_ENV]: ['patient.write', 'patient.v2.read'],
-        [PRODUCTION_ENV]: ['payment.read'],
-      });
-    });
-
-    it('Keeps a label still requested by another version or service in the same environment', () => {
-      const previous = [
-        {
-          id: 'health-rs',
-          environment: NON_PRODUCTION_ENV,
-          services: [
-            { name: 'patient-api', version: 'v1', scopes: ['patient.read'] },
-            { name: 'records-api', version: 'v1', scopes: ['shared.read'] },
-          ],
-        },
-        {
-          id: 'health-rs',
-          environment: PRODUCTION_ENV,
-          services: [{ name: 'patient-api', version: 'v1', scopes: ['patient.read'] }],
-        },
-      ] as unknown as SDXResourceServer[];
-      const next = [
-        {
-          id: 'health-rs',
-          environment: NON_PRODUCTION_ENV,
-          services: [
-            { name: 'patient-api', version: 'v2', scopes: ['patient.read'] },
-            { name: 'other-api', version: 'v1', scopes: ['shared.read'] },
-          ],
-        },
-      ] as unknown as SDXResourceServer[];
-
-      // Only the environment that no longer requests the label loses it.
-      expect(getRemovedScopes(previous, next)).toEqual({ [PRODUCTION_ENV]: ['patient.read'] });
-    });
-
-    it('Treats scope labels as case-sensitive', () => {
-      const lowerCase = [
-        {
-          id: 'health-rs',
-          environment: NON_PRODUCTION_ENV,
-          services: [{ name: 'patient-api', version: 'v1', scopes: ['patient.read'] }],
-        },
-      ] as unknown as SDXResourceServer[];
-      const upperCase = [
-        {
-          id: 'health-rs',
-          environment: NON_PRODUCTION_ENV,
-          services: [{ name: 'patient-api', version: 'v1', scopes: ['Patient.Read'] }],
-        },
-      ] as unknown as SDXResourceServer[];
-
-      expect(getRemovedScopes(lowerCase, upperCase)).toEqual({
-        [NON_PRODUCTION_ENV]: ['patient.read'],
-      });
-    });
   });
 
   describe('Processing SDX workflow updates', () => {
@@ -1409,12 +1196,33 @@ describe('SDX APIs', () => {
 
       await putSdxAllowedAccess(integration.id, approvalPayload(PRODUCTION_ENV, ['payment.read']), signToken());
 
-      expect(adminClientEnvironments()).toEqual(['prod']);
-      expect(keycloak.addOptionalClientScope).toHaveBeenCalledWith({
-        id: 'kc-client-uuid',
-        realm: 'standard',
-        clientScopeId: 'payment.read',
+      // Every environment is reconciled, but only prod is granted the scope.
+      expect(adminClientEnvironments()).toEqual(['dev', 'prod', 'test']);
+      expect(keycloak.addOptionalClientScope.mock.calls).toEqual([
+        [{ id: 'kc-client-uuid', realm: 'standard', clientScopeId: 'payment.read' }],
+      ]);
+    });
+
+    it('Removes the SDX scopes of an environment the approval no longer covers', async () => {
+      setUpKeycloak({
+        existingClientScopes: ['patient.read', 'payment.read'],
+        existingOptionalClientScopes: ['patient.read', 'payment.read'],
       });
+      const integration = await buildSdxIntegration('sdx-approval-dropped-environment');
+
+      // The callback carries the full approved access: production only, so dev and test keep no SDX scope.
+      await putSdxAllowedAccess(integration.id, approvalPayload(PRODUCTION_ENV, ['payment.read']), signToken());
+
+      expect(keycloak.delOptionalClientScope.mock.calls.map(([args]: any[]) => args.clientScopeId).sort()).toEqual([
+        'patient.read',
+        'patient.read',
+        'patient.read',
+        'payment.read',
+        'payment.read',
+      ]);
+      expect(keycloak.addOptionalClientScope).not.toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'kc-client-uuid' }),
+      );
     });
 
     it('Adds the SDX client as an audience mapper to the existing client scope', async () => {
@@ -1480,11 +1288,18 @@ describe('SDX APIs', () => {
       expect(sdxApiCalls('/resource-servers')).toHaveLength(2);
     });
 
-    it('Grants non-production scopes in the dev and test environments', async () => {
+    it('Grants non-production scopes in the dev and test environments only', async () => {
+      setUpKeycloak({ existingClientScopes: ['patient.read'] });
       const integration = await buildSdxIntegration('sdx-approval-non-production');
 
       await putSdxAllowedAccess(integration.id, approvalPayload(NON_PRODUCTION_ENV, ['patient.read']), signToken());
-      expect(adminClientEnvironments()).toEqual(['dev', 'test']);
+
+      // Every environment is reconciled, but only dev and test are granted the scope.
+      expect(adminClientEnvironments()).toEqual(['dev', 'prod', 'test']);
+      expect(keycloak.addOptionalClientScope.mock.calls).toEqual([
+        [{ id: 'kc-client-uuid', realm: 'standard', clientScopeId: 'patient.read' }],
+        [{ id: 'kc-client-uuid', realm: 'standard', clientScopeId: 'patient.read' }],
+      ]);
     });
 
     it('Does not grant a scope that is already assigned to the client', async () => {
@@ -1506,10 +1321,13 @@ describe('SDX APIs', () => {
 
       await putSdxAllowedAccess(integration.id, approvalPayload(NON_PRODUCTION_ENV, ['patient.read']), signToken());
 
-      // Once each for dev and test; scopes outside the SDX resource servers are left alone.
-      expect(keycloak.delOptionalClientScope.mock.calls).toEqual([
-        [{ id: 'kc-client-uuid', realm: 'standard', clientScopeId: 'patient.write' }],
-        [{ id: 'kc-client-uuid', realm: 'standard', clientScopeId: 'patient.write' }],
+      // patient.write in dev and test, and both in prod, which the approval has no scopes for. The mock gives every
+      // environment the same client scopes. Scopes outside the SDX resource servers are left alone.
+      expect(keycloak.delOptionalClientScope.mock.calls.map(([args]: any[]) => args.clientScopeId).sort()).toEqual([
+        'patient.read',
+        'patient.write',
+        'patient.write',
+        'patient.write',
       ]);
       expect(keycloak.delDefaultClientScope).not.toHaveBeenCalled();
       expect(keycloak.addOptionalClientScope).not.toHaveBeenCalledWith(
@@ -1529,7 +1347,11 @@ describe('SDX APIs', () => {
       await putSdxAllowedAccess(integration.id, approvalPayload(NON_PRODUCTION_ENV, ['patient.read']), signToken());
 
       expect(keycloak.delDefaultClientScope).not.toHaveBeenCalled();
-      expect(keycloak.delOptionalClientScope).not.toHaveBeenCalled();
+      // Only prod, which the approval has no scopes for, drops the optional scope; the mock gives every environment
+      // the same client scopes.
+      expect(keycloak.delOptionalClientScope.mock.calls).toEqual([
+        [{ id: 'kc-client-uuid', realm: 'standard', clientScopeId: 'patient.read' }],
+      ]);
     });
 
     it('Fails when the integration does not exist', async () => {
@@ -1590,13 +1412,178 @@ describe('SDX APIs', () => {
       expect(result.status).toBe(200);
     });
 
-    it('Accepts an approval without any resource server', async () => {
-      const integration = await buildSdxIntegration('sdx-approval-empty');
+    describe('Refusing a malformed callback', () => {
+      beforeEach(() => {
+        setUpKeycloak({
+          existingClientScopes: ['patient.read', 'payment.read'],
+          existingOptionalClientScopes: ['patient.read', 'payment.read'],
+        });
+      });
 
-      const result = await putSdxAllowedAccess(integration.id, { resourceServers: [] } as any, signToken());
+      it.each([
+        ['an empty body', {}],
+        ['a null resourceServers', { integrationId: 1, resourceServers: null }],
+        ['a resourceServers object', { integrationId: 1, resourceServers: {} }],
+      ])('Does not read %s as a revocation', async (_, body) => {
+        const integration = await buildSdxIntegration(`sdx-callback-malformed-${Object.keys(body).length}`);
 
-      expect(result.status).toBe(200);
-      expect(getAdminClient).not.toHaveBeenCalled();
+        const result = await putSdxAllowedAccess(integration.id, body as any, signToken());
+
+        expect(result.status).toBe(400);
+        expect(result.body.message).toBe('Invalid SDX callback: resourceServers must be an array');
+        expect(getAdminClient).not.toHaveBeenCalled();
+        expect(
+          await models.event.findOne({ where: { requestId: integration.id, eventCode: 'sdx-access-request-update' } }),
+        ).toBeNull();
+      });
+
+      it('Refuses malformed services and scopes, naming each field', async () => {
+        const integration = await buildSdxIntegration('sdx-callback-malformed-fields');
+
+        const result = await putSdxAllowedAccess(
+          integration.id,
+          {
+            integrationId: 1,
+            resourceServers: [
+              null,
+              { id: 'health-rs', environment: NON_PRODUCTION_ENV, services: {} },
+              { id: 'health-rs', environment: NON_PRODUCTION_ENV, services: [{ name: 'patient-api', scopes: 'x' }] },
+            ],
+          } as any,
+          signToken(),
+        );
+
+        expect(result.status).toBe(400);
+        expect(result.body.message).toBe(
+          'Invalid SDX callback: resourceServers[0], resourceServers[1].services, resourceServers[2].services[0].scopes',
+        );
+        expect(getAdminClient).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['an unknown environment', 'staging'],
+        ["the other deployment's production environment", SDX_ENVIRONMENTS['production']['production']],
+        ['no environment', undefined],
+      ])('Refuses a resource server with %s instead of guessing', async (_, environment) => {
+        const integration = await buildSdxIntegration(`sdx-callback-environment-${String(environment)}`);
+
+        const result = await putSdxAllowedAccess(
+          integration.id,
+          { integrationId: 1, resourceServers: [selectedResourceServer(environment as any, ['payment.read'])] },
+          signToken(),
+        );
+
+        expect(result.status).toBe(400);
+        expect(result.body.message).toBe('Invalid SDX callback: resourceServers[0].environment');
+        expect(getAdminClient).not.toHaveBeenCalled();
+      });
+
+      it('Accepts an environment in another case', async () => {
+        const integration = await buildSdxIntegration('sdx-callback-environment-case');
+
+        const result = await putSdxAllowedAccess(
+          integration.id,
+          approvalPayload(PRODUCTION_ENV.toUpperCase(), ['payment.read']),
+          signToken(),
+        );
+
+        expect(result.status).toBe(200);
+        // Granted in prod only; dev and test hold no SDX scope.
+        expect(keycloak.delOptionalClientScope.mock.calls.map(([args]: any[]) => args.clientScopeId).sort()).toEqual([
+          'patient.read',
+          'patient.read',
+          'patient.read',
+          'payment.read',
+          'payment.read',
+        ]);
+      });
+    });
+
+    describe('Confirming a revocation without any resource server', () => {
+      const revocation = { integrationId: 1, resourceServers: [] } as any;
+      const removedScopes = () =>
+        keycloak.delOptionalClientScope.mock.calls.map(([args]: any[]) => args.clientScopeId).sort();
+
+      beforeEach(() => {
+        setUpKeycloak({
+          existingClientScopes: ['patient.read', 'payment.read', 'offline_access'],
+          existingOptionalClientScopes: ['patient.read', 'payment.read', 'offline_access'],
+        });
+      });
+
+      it.each([
+        ['with SDX on', {}],
+        ['after SDX was turned off', { sdxEnabled: false }],
+        ['while the change is still being applied', { sdxEnabled: false, status: 'submitted' }],
+      ])('Removes every SDX scope from the client in all environments %s', async (_, attributes) => {
+        const integration = await buildSdxIntegration(`sdx-revocation-${Object.keys(attributes).length}`, attributes);
+
+        const result = await putSdxAllowedAccess(integration.id, revocation, signToken());
+
+        expect(result.status).toBe(200);
+        // patient.read in dev and test, payment.read in prod; scopes outside the SDX catalog are left alone.
+        expect(removedScopes()).toEqual([
+          'patient.read',
+          'patient.read',
+          'patient.read',
+          'payment.read',
+          'payment.read',
+          'payment.read',
+        ]);
+        expect(new Set(adminClientEnvironments())).toEqual(new Set(['dev', 'test', 'prod']));
+        expect(keycloak.addOptionalClientScope).not.toHaveBeenCalledWith(
+          expect.objectContaining({ id: 'kc-client-uuid' }),
+        );
+        const events = await models.event.findAll({
+          where: { requestId: integration.id, eventCode: 'sdx-access-request-update' },
+        });
+        expect(events.map((event: any) => event.outcome).sort()).toEqual(['requested', 'success']);
+      });
+
+      it('Treats resource servers without any scope as a revocation', async () => {
+        const integration = await buildSdxIntegration('sdx-revocation-no-scopes', { sdxEnabled: false });
+
+        const result = await putSdxAllowedAccess(
+          integration.id,
+          { integrationId: 1, resourceServers: [selectedResourceServer(NON_PRODUCTION_ENV, [])] } as any,
+          signToken(),
+        );
+
+        expect(result.status).toBe(200);
+        expect(removedScopes()).toContain('payment.read');
+      });
+
+      it('Succeeds without touching Keycloak for a deleted integration', async () => {
+        const integration = await buildSdxIntegration('sdx-revocation-deleted', { archived: true });
+
+        const result = await putSdxAllowedAccess(integration.id, revocation, signToken());
+
+        expect(result.status).toBe(200);
+        expect(getAdminClient).not.toHaveBeenCalled();
+        expect(
+          await models.event.findOne({ where: { requestId: integration.id, eventCode: 'sdx-access-request-update' } }),
+        ).toBeNull();
+      });
+
+      it('Still fails for an integration that never existed', async () => {
+        const result = await putSdxAllowedAccess(999999, revocation, signToken());
+
+        expect(result.status).toBe(422);
+        expect(result.body.message).toBe('Integration with ID 999999 not found');
+      });
+
+      it('Does not grant scopes to a deleted integration', async () => {
+        const integration = await buildSdxIntegration('sdx-approval-deleted', { archived: true });
+
+        const result = await putSdxAllowedAccess(
+          integration.id,
+          approvalPayload(NON_PRODUCTION_ENV, ['patient.read']),
+          signToken(),
+        );
+
+        expect(result.status).toBe(422);
+        expect(getAdminClient).not.toHaveBeenCalled();
+      });
     });
 
     it('Skips malformed resource servers without services while processing approvals', async () => {
@@ -1625,8 +1612,220 @@ describe('SDX APIs', () => {
 
       await putSdxAllowedAccess(integration.id, approvalPayload(NON_PRODUCTION_ENV, ['patient.read']), signToken());
 
-      // manageKeycloakScopes and its internal removeSdxAccessByScopes call each look up their own admin client.
-      expect(adminClientEnvironments()).toEqual(['dev', 'test']);
+      // Every Keycloak environment is reconciled, whatever environments the integration has.
+      expect(adminClientEnvironments()).toEqual(['dev', 'prod', 'test']);
+    });
+  });
+
+  describe('Revoking SDX access', () => {
+    const approvedAccess = (environment = NON_PRODUCTION_ENV) => ({
+      [`${environment}:approved`]: [selectedResourceServer(environment, ['patient.read'])],
+    });
+    const pendingAccess = (environment = NON_PRODUCTION_ENV) => ({
+      [`${environment}:pending`]: [selectedResourceServer(environment, ['patient.write'])],
+    });
+    const revokeRequests = () =>
+      fetchMock.mock.calls
+        .filter(([url, options]) => String(url).endsWith('/access-requests') && options?.method === 'POST')
+        .map(([, options]) => JSON.parse(options.body));
+    const revokeEvents = (requestId: number) =>
+      models.event.findAll({ where: { requestId, eventCode: 'sdx-access-revoke' } });
+    const revokeSdxAccess = (
+      session: Session,
+      integration: Integration,
+      reason: Parameters<typeof sdxServices.revokeSdxAccess>[2],
+    ) =>
+      withActor(userActor(session.idir_userid!, 'Test User'), () =>
+        sdxServices.revokeSdxAccess(session, integration, reason),
+      );
+
+    it('Sends SDX an access request without resource servers and records it', async () => {
+      const integration = await buildSdxIntegration('sdx-revoke-sends-empty');
+      setUpSdxApi({ allowedServices: { ...approvedAccess(), ...pendingAccess() } });
+
+      const result = await revokeSdxAccess(adminSession, integration as Integration, 'integration-deleted');
+
+      expect(result).toEqual({ revoked: true });
+      expect(revokeRequests()).toEqual([
+        expect.objectContaining({ integrationId: integration.id, clientId: 'test-client', resourceServers: [] }),
+      ]);
+      const stored: any = await models.SdxRequest.findOne({ where: { request_id: integration.id } });
+      expect(stored.submission_id).toBe(SUBMISSION_ID);
+      expect(stored.access_request.resourceServers).toEqual([]);
+      const events = await revokeEvents(integration.id);
+      expect(events.map((event: any) => event.outcome).sort()).toEqual(['requested', 'success']);
+      expect(events[0].details).toEqual(expect.objectContaining({ reason: 'integration-deleted' }));
+    });
+
+    it.each([
+      ['approved', approvedAccess()],
+      ['pending', pendingAccess()],
+    ])('Revokes when the integration only has %s access', async (_, allowedServices) => {
+      const integration = await buildSdxIntegration(`sdx-revoke-only-${_}`);
+      setUpSdxApi({ allowedServices });
+
+      await revokeSdxAccess(adminSession, integration as Integration, 'sdx-disabled');
+
+      expect(revokeRequests()).toHaveLength(1);
+    });
+
+    it('Sends nothing when the integration has no approved or pending access', async () => {
+      const integration = await buildSdxIntegration('sdx-revoke-nothing');
+      setUpSdxApi();
+
+      const result = await revokeSdxAccess(adminSession, integration as Integration, 'sdx-disabled');
+
+      expect(result).toEqual({ revoked: false });
+      expect(revokeRequests()).toHaveLength(0);
+      expect(await revokeEvents(integration.id)).toHaveLength(0);
+    });
+
+    it.each<[Parameters<typeof sdxServices.revokeSdxAccess>[2]]>([['sdx-disabled'], ['integration-deleted']])(
+      'Keeps the scopes in Keycloak until SDX confirms the revocation (%s)',
+      async (reason) => {
+        const integration = await buildSdxIntegration(`sdx-revoke-keycloak-${reason}`);
+        setUpSdxApi({ allowedServices: { ...approvedAccess(), ...pendingAccess() } });
+        setUpKeycloak({ existingOptionalClientScopes: ['patient.read', 'offline_access'] });
+
+        await revokeSdxAccess(adminSession, integration as Integration, reason);
+
+        expect(revokeRequests()).toHaveLength(1);
+        expect(keycloak.delOptionalClientScope).not.toHaveBeenCalled();
+        expect(keycloak.delDefaultClientScope).not.toHaveBeenCalled();
+      },
+    );
+
+    it('Reports an SDX outage and records nothing', async () => {
+      const integration = await buildSdxIntegration('sdx-revoke-outage');
+      setUpSdxApi({
+        allowedServices: approvedAccess(),
+        respond: (url) => (url.endsWith('/access-requests') ? statusResponse(503) : undefined),
+      });
+
+      await expect(revokeSdxAccess(adminSession, integration as Integration, 'sdx-disabled')).rejects.toMatchObject({
+        status: 422,
+        message: SDX_UNAVAILABLE_MESSAGE,
+      });
+      expect(await models.SdxRequest.findOne({ where: { request_id: integration.id } })).toBeNull();
+      expect(keycloak.delOptionalClientScope).not.toHaveBeenCalled();
+    });
+
+    it('Fails without sending anything when the current access cannot be read', async () => {
+      const integration = await buildSdxIntegration('sdx-revoke-access-unreadable');
+      setUpSdxApi({ respond: (url) => (url.includes('/allowed-services') ? statusResponse(400) : undefined) });
+
+      await expect(revokeSdxAccess(adminSession, integration as Integration, 'sdx-disabled')).rejects.toThrow(
+        'Failed to revoke the SDX access of this integration',
+      );
+      expect(revokeRequests()).toHaveLength(0);
+    });
+
+    describe('Through the integration API', () => {
+      it('Revokes the SDX access when SDX is turned off on an applied integration', async () => {
+        const integration = await buildSdxIntegration('sdx-revoke-api-disable');
+        setUpSdxApi({ allowedServices: approvedAccess() });
+
+        await updateIntegration({ ...integration, sdxEnabled: false, sdxServices: undefined } as any, true);
+
+        expect(revokeRequests()).toEqual([expect.objectContaining({ resourceServers: [] })]);
+        expect(await revokeEvents(integration.id)).toHaveLength(2);
+      });
+
+      it.each(['applyFailed', 'planFailed', 'prFailed'])(
+        'Revokes the SDX access when SDX is turned off on an integration in %s',
+        async (status) => {
+          const integration = await buildSdxIntegration(`sdx-revoke-api-disable-${status}`, { status });
+          setUpSdxApi({ allowedServices: pendingAccess() });
+
+          await updateIntegration({ ...integration, sdxEnabled: false, sdxServices: undefined } as any, true);
+
+          expect(revokeRequests()).toEqual([expect.objectContaining({ resourceServers: [] })]);
+        },
+      );
+
+      it('Does not contact SDX when a draft is submitted with SDX turned off', async () => {
+        const integration = await buildSdxIntegration('sdx-revoke-api-draft', { status: 'draft' });
+        setUpSdxApi({ allowedServices: approvedAccess() });
+
+        await updateIntegration({ ...integration, sdxEnabled: false, sdxServices: undefined } as any, true);
+
+        expect(sdxApiCalls('/allowed-services')).toHaveLength(0);
+        expect(revokeRequests()).toHaveLength(0);
+      });
+
+      it('Revokes the SDX access when an integration whose last apply failed is deleted', async () => {
+        const integration = await buildSdxIntegration('sdx-revoke-api-delete-apply-failed', {
+          status: 'applyFailed',
+        });
+        setUpSdxApi({ allowedServices: pendingAccess() });
+
+        await deleteIntegration(integration.id);
+
+        expect(revokeRequests()).toEqual([expect.objectContaining({ resourceServers: [] })]);
+      });
+
+      it('Does not revoke when an applied integration is submitted with SDX still on', async () => {
+        const integration = await buildSdxIntegration('sdx-revoke-api-still-on');
+        setUpSdxApi({ allowedServices: approvedAccess() });
+
+        await updateIntegration(
+          withSdxServices(integration, [selectedResourceServer(NON_PRODUCTION_ENV, ['patient.read'])]) as any,
+          true,
+        );
+
+        expect(revokeRequests().every((body) => body.resourceServers.length > 0)).toBe(true);
+        expect(await revokeEvents(integration.id)).toHaveLength(0);
+      });
+
+      it('Keeps SDX on and the integration unchanged when the revoke fails', async () => {
+        const integration = await buildSdxIntegration('sdx-revoke-api-disable-fails');
+        setUpSdxApi({
+          allowedServices: approvedAccess(),
+          respond: (url) => (url.endsWith('/access-requests') ? statusResponse(503) : undefined),
+        });
+
+        const result = await updateIntegration({ ...integration, sdxEnabled: false } as any, true);
+
+        expect(result.status).toBe(422);
+        expect(result.body.message).toBe(SDX_UNAVAILABLE_MESSAGE);
+        const stored: any = await models.request.findOne({ where: { id: integration.id }, raw: true });
+        expect(stored.sdxEnabled).toBe(true);
+      });
+
+      it('Revokes the SDX access when an applied integration with SDX is deleted', async () => {
+        const integration = await buildSdxIntegration('sdx-revoke-api-delete');
+        setUpSdxApi({ allowedServices: approvedAccess(PRODUCTION_ENV) });
+
+        await deleteIntegration(integration.id);
+
+        expect(revokeRequests()).toEqual([expect.objectContaining({ resourceServers: [] })]);
+        const events = await revokeEvents(integration.id);
+        expect(events.map((event: any) => event.details.reason)).toContain('integration-deleted');
+      });
+
+      it('Does not delete the integration when the revoke fails', async () => {
+        const integration = await buildSdxIntegration('sdx-revoke-api-delete-fails');
+        setUpSdxApi({
+          allowedServices: approvedAccess(),
+          respond: (url) => (url.endsWith('/access-requests') ? statusResponse(503) : undefined),
+        });
+
+        const result = await deleteIntegration(integration.id);
+
+        expect(result.status).toBe(422);
+        const stored: any = await models.request.findOne({ where: { id: integration.id }, raw: true });
+        expect(stored.archived).toBe(false);
+        expect(stored.status).toBe('applied');
+      });
+
+      it('Does not contact SDX when deleting an integration without SDX', async () => {
+        const integration = await buildSdxIntegration('sdx-revoke-api-delete-no-sdx', { sdxEnabled: false });
+
+        await deleteIntegration(integration.id);
+
+        expect(sdxApiCalls('/allowed-services')).toHaveLength(0);
+        expect(revokeRequests()).toHaveLength(0);
+      });
     });
   });
 

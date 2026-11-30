@@ -44,6 +44,8 @@ export const AUDIT_ACTIONS = [
   // SDX.
   'sdx-request-create',
   'sdx-access-request-update',
+  // Revokes all of an integration's SDX access, when SDX is turned off on it or it is deleted.
+  'sdx-access-revoke',
 
   // Teams.
   'team-create',

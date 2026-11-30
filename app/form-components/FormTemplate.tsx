@@ -9,6 +9,7 @@ import FormButtons from 'form-components/FormButtons';
 import FieldTemplate from 'form-components/FieldTemplate';
 import ArrayFieldTemplate from 'form-components/ArrayFieldTemplate';
 import CenteredModal from 'components/CenteredModal';
+import SdxRevokeAccessModal, { SdxRevokeAccessState } from 'components/SdxRevokeAccessModal';
 import { validateForm, customValidate } from 'utils/validate';
 import {
   checkBceidBoth,
@@ -46,7 +47,7 @@ import { GetStandardSettingsResponse } from '@app/interfaces/api';
 import { hasAppPermission, appPermissions } from '@app/utils/authorize';
 import Link from '@app/components/Link';
 import { listSdxResourceServers, getSdxAllowedAccessForClient, getSdxSubsytemStatus } from '@app/services/sdx-services';
-import { SdxAccessState, withoutVersionlessServices } from 'form-components/FieldSdxServices';
+import { SdxAccessState } from 'form-components/FieldSdxServices';
 import {
   SDXResourceServer,
   SDXAllowedAccessForClient,
@@ -214,6 +215,12 @@ function FormTemplate({ currentUser, request, alert }: Props) {
   const [bcscPrivacyZones, setBcscPrivacyZones] = useState<BcscPrivacyZone[]>(defaultBcscPrivacyZones());
   const [bcscAttributes, setBcscAttributes] = useState<BcscAttribute[]>(defaultBcscAttributes());
   const [openSubmissionModal, setOpenSubmissionModal] = useState(false);
+  const [sdxRevoke, setSdxRevoke] = useState<{
+    open: boolean;
+    state: SdxRevokeAccessState;
+    approved: SDXResourceServer[];
+    pending: SDXResourceServer[];
+  }>({ open: false, state: 'loading', approved: [], pending: [] });
   const [defaultSessionSettings, setDefaultSessionSettings] = useState<GetStandardSettingsResponse>({
     dev: defaultStandardRealmSettings,
     test: defaultStandardRealmSettings,
@@ -235,6 +242,8 @@ function FormTemplate({ currentUser, request, alert }: Props) {
 
   const isNew = isNil(request?.id);
   const isApplied = request?.status === 'applied';
+  // Submitted at least once, so it may hold SDX access or pending requests whatever its status now.
+  const wasSubmitted = !isNew && request?.status !== 'draft';
   const canReassignTeam = isNew || request?.permissions?.includes('integrations:reassign-team');
   //const isAdmin = currentUser?.isAdmin || false;
 
@@ -304,13 +313,6 @@ function FormTemplate({ currentUser, request, alert }: Props) {
     }
     // Reset additionalRoleAttribute when no role-assignable IDPs are selected
 
-    setFormData(processed);
-
-    // If the form is applied and SDX is being enabled, load the SDX services for the client.
-    if (isApplied && !formData?.sdxEnabled && newData?.sdxEnabled) {
-      loadSdxResources(true);
-    }
-
     if (newData.bcgovUnitId === 0) {
       processed.bcgovUnitId = null;
       processed.divisionId = null;
@@ -320,7 +322,68 @@ function FormTemplate({ currentUser, request, alert }: Props) {
       processed.divisionId = null;
     }
 
+    setFormData(processed);
+
+    // Turning SDX off on a submitted integration that has SDX access revokes that access, so the user confirms it; a
+    // cancel puts the form back as it was.
+    if (wasSubmitted && request?.sdxEnabled && formData?.sdxEnabled && !newData?.sdxEnabled) {
+      confirmSdxDisable(formData);
+    }
+
+    // If the form is applied and SDX is being enabled, load the SDX services for the client.
+    if (isApplied && !formData?.sdxEnabled && newData?.sdxEnabled) {
+      loadSdxResources(true);
+    }
+
     throttleUpdate(processed);
+  };
+
+  // The form as it was before SDX was turned off, restored if the user cancels.
+  const sdxDisableRef = useRef<{ previousFormData: Integration; loadId: number } | null>(null);
+  // Never reset, so a lookup the user cancelled can't be mistaken for a later one.
+  const sdxDisableLoadCount = useRef(0);
+
+  const closeSdxRevoke = () => {
+    sdxDisableRef.current = null;
+    setSdxRevoke((previous) => ({ ...previous, open: false }));
+  };
+
+  const keepSdxDisabled = closeSdxRevoke;
+
+  const cancelSdxDisable = () => {
+    const previousFormData = sdxDisableRef.current?.previousFormData;
+    closeSdxRevoke();
+    if (previousFormData) setFormData(previousFormData);
+  };
+
+  /** Lists the integration's current SDX access; with none, SDX stays off without asking. */
+  const confirmSdxDisable = async (previousFormData: Integration) => {
+    const loadId = ++sdxDisableLoadCount.current;
+    sdxDisableRef.current = { previousFormData, loadId };
+    setSdxRevoke({ open: true, state: 'loading', approved: [], pending: [] });
+
+    const [[approved, approvedErr], [pending, pendingErr]] = await Promise.all([
+      getSdxAllowedAccessForClient({} as any, request?.id!, 'approved'),
+      getSdxAllowedAccessForClient({} as any, request?.id!, 'pending'),
+    ]);
+    if (sdxDisableRef.current?.loadId !== loadId) return;
+
+    if (approvedErr || pendingErr || !approved || !pending) {
+      console.error('Failed to load the SDX access of the integration', approvedErr || pendingErr);
+      setSdxRevoke({ open: true, state: 'failed', approved: [], pending: [] });
+      return;
+    }
+
+    const approvedServers = approved.resourceServers || [];
+    const pendingServers = pending.resourceServers || [];
+    const hasScopes = (servers: SDXResourceServer[]) =>
+      servers.some((server) => (server.services || []).some((service) => service.scopes?.length));
+
+    if (!hasScopes(approvedServers) && !hasScopes(pendingServers)) {
+      keepSdxDisabled();
+      return;
+    }
+    setSdxRevoke({ open: true, state: 'ready', approved: approvedServers, pending: pendingServers });
   };
 
   const loadTeams = async () => {
@@ -471,7 +534,7 @@ function FormTemplate({ currentUser, request, alert }: Props) {
       setSdxServicesPendingForClient(pending);
 
       const currentAccess = [approved, pending].flatMap((access) =>
-        withCatalogNames(withoutVersionlessServices(access.resourceServers), catalog),
+        withCatalogNames(access.resourceServers || [], catalog),
       );
       // The saved selection may predate access approved since, so the current access is added to it rather than
       // replaced by it or ignored.
@@ -776,6 +839,15 @@ function FormTemplate({ currentUser, request, alert }: Props) {
         }
         title="Submitting Request"
         onConfirm={handleSubmit}
+      />
+      <SdxRevokeAccessModal
+        openModal={sdxRevoke.open}
+        state={sdxRevoke.state}
+        approved={sdxRevoke.approved}
+        pending={sdxRevoke.pending}
+        catalog={sdxResourceServers}
+        onConfirm={keepSdxDisabled}
+        handleClose={cancelSdxDisable}
       />
     </>
   );

@@ -99,7 +99,7 @@ import axios from 'axios';
 import { getKeycloakClientsByEnv } from './keycloak';
 import { hasAppPermission, appPermissions, commonPermissionsForAppRoles } from '@app/utils/authorize';
 import { doSkipPrivacyZoneScope } from '@app/queries/custom-requests';
-import { createSdxRequest } from './sdx-services';
+import { createSdxRequest, revokeSdxAccess } from './sdx-services';
 import { getEntraClientByRequestId, saveEntraClient } from '@app/queries/entra-client';
 import { audit } from '@app/queries/event';
 import { EnqueueResult, enqueueRequestWorkflow, executeEnqueuedWorkflow } from '@app/workflow/request-workflow';
@@ -649,8 +649,14 @@ export const updateRequest = async (
       }
 
       // SDX related operations
-      if (process.env.NEXT_PUBLIC_INCLUDE_SDX_SERVICES === 'true' && usesSdxServices(current) && current?.sdxServices) {
-        await createSdxRequest(session, current);
+      if (process.env.NEXT_PUBLIC_INCLUDE_SDX_SERVICES === 'true') {
+        if (usesSdxServices(current) && current?.sdxServices) {
+          await createSdxRequest(session, current);
+        } else if (originalData.status !== 'draft' && originalData.sdxEnabled && !current.sdxEnabled) {
+          // Turning SDX off revokes all of the integration's SDX access. Any integration submitted before may hold
+          // access or pending requests, whatever its status now; revokeSdxAccess sends nothing when it has none.
+          await revokeSdxAccess(session, current, 'sdx-disabled');
+        }
       }
 
       current.status = TRANSITIONS.submit.to;
@@ -935,6 +941,13 @@ export const deleteRequest = async (session: Session, user: User, id: number) =>
         return saved;
       });
       return result.get({ plain: true });
+    }
+
+    // A deleted integration gives up all of its SDX access, whatever its status: any submitted integration may hold
+    // SDX access or pending requests, and revokeSdxAccess sends nothing when it has none. Sent before anything is
+    // saved, so a failure leaves the integration as it was and the delete can be retried.
+    if (process.env.NEXT_PUBLIC_INCLUDE_SDX_SERVICES === 'true' && current.sdxEnabled) {
+      await revokeSdxAccess(session, current, 'integration-deleted');
     }
 
     current.status = transition.to;
