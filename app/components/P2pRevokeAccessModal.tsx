@@ -1,20 +1,20 @@
 import styled from 'styled-components';
-import { SDXResourceServer } from '@app/shared/interfaces';
+import { P2PResourceServer } from '@app/shared/interfaces';
 import { Integration } from '@app/interfaces/Request';
 import CenteredModal from './CenteredModal';
-import SdxAccessPreview from './SDXAccessPreview';
+import P2pAccessPreview from './P2PAccessPreview';
 
-export type SdxRevokeAccessState = 'loading' | 'ready' | 'failed';
+export type P2pRevokeAccessState = 'loading' | 'ready' | 'failed';
 
 const DELETE_MESSAGE = 'You are about to delete this integration request. This action cannot be undone.';
 
-/** The delete confirmation, warning that a submitted integration with SDX services gives up all of its SDX access. */
-export const deleteIntegrationMessage = (request?: Pick<Integration, 'status' | 'sdxEnabled'>) =>
-  process.env.NEXT_PUBLIC_INCLUDE_SDX_SERVICES === 'true' &&
+/** The delete confirmation, warning that a submitted integration with P2P services gives up all of its P2P access. */
+export const deleteIntegrationMessage = (request?: Pick<Integration, 'status' | 'p2pEnabled'>) =>
+  process.env.NEXT_PUBLIC_INCLUDE_P2P_SERVICES === 'true' &&
   request?.status &&
   request.status !== 'draft' &&
-  request?.sdxEnabled
-    ? `${DELETE_MESSAGE} All of its SDX access will be revoked, including pending requests, and would need to be requested and approved again in SDX.`
+  request?.p2pEnabled
+    ? `${DELETE_MESSAGE} All of its P2P access will be revoked, including pending requests, and would need to be requested and approved again in P2P.`
     : DELETE_MESSAGE;
 
 const Section = styled.section`
@@ -26,11 +26,11 @@ const Section = styled.section`
     font-weight: 700;
   }
 
-  table.sdx-revoke-environments {
+  table.p2p-revoke-environments {
     width: 100%;
   }
 
-  table.sdx-revoke-environments > tbody > tr > td {
+  table.p2p-revoke-environments > tbody > tr > td {
     padding: 0;
   }
 `;
@@ -40,8 +40,8 @@ const Warning = styled.p`
   font-weight: 700;
 `;
 
-/** Fills in the organization, resource server and service names the client access lacks, from the SDX catalog. */
-export const withCatalogDetails = (resourceServers: SDXResourceServer[], catalog: SDXResourceServer[]) =>
+/** Fills in the organization, resource server and service names the client access lacks, from the P2P catalog. */
+export const withCatalogDetails = (resourceServers: P2PResourceServer[], catalog: P2PResourceServer[]) =>
   resourceServers.map((resourceServer) => {
     const catalogServer = catalog.find(
       (server) => server.id === resourceServer.id && server.environment === resourceServer.environment,
@@ -59,10 +59,10 @@ export const withCatalogDetails = (resourceServers: SDXResourceServer[], catalog
             (catalogService) => catalogService.name === service.name && catalogService.version === service.version,
           )?.title,
       })),
-    } as SDXResourceServer;
+    } as P2PResourceServer;
   });
 
-const hasScopes = (resourceServers: SDXResourceServer[]) =>
+const hasScopes = (resourceServers: P2PResourceServer[]) =>
   resourceServers.some((resourceServer) => (resourceServer.services || []).some((service) => service.scopes?.length));
 
 const AccessList = ({
@@ -71,16 +71,16 @@ const AccessList = ({
   testId,
 }: {
   title: string;
-  resourceServers: SDXResourceServer[];
+  resourceServers: P2PResourceServer[];
   testId: string;
 }) => (
   <Section data-testid={testId}>
     <h4>{title}</h4>
     {hasScopes(resourceServers) ? (
-      <table className="sdx-revoke-environments">
+      <table className="p2p-revoke-environments">
         <tbody>
-          <SdxAccessPreview environment="non-production" resourceServers={resourceServers} />
-          <SdxAccessPreview environment="production" resourceServers={resourceServers} />
+          <P2pAccessPreview environment="non-production" resourceServers={resourceServers} />
+          <P2pAccessPreview environment="production" resourceServers={resourceServers} />
         </tbody>
       </table>
     ) : (
@@ -91,27 +91,27 @@ const AccessList = ({
 
 interface Props {
   openModal: boolean;
-  state: SdxRevokeAccessState;
-  approved: SDXResourceServer[];
-  pending: SDXResourceServer[];
-  catalog: SDXResourceServer[];
+  state: P2pRevokeAccessState;
+  approved: P2PResourceServer[];
+  pending: P2PResourceServer[];
+  catalog: P2PResourceServer[];
   onConfirm: () => void;
   handleClose: () => void;
 }
 
-/** Asks the user to confirm turning off SDX services, listing the approved and pending access it revokes. */
-const SdxRevokeAccessModal = ({ openModal, state, approved, pending, catalog, onConfirm, handleClose }: Props) => {
+/** Asks the user to confirm turning off P2P services, listing the approved and pending access it revokes. */
+const P2pRevokeAccessModal = ({ openModal, state, approved, pending, catalog, onConfirm, handleClose }: Props) => {
   const content = (
-    <div data-testid="sdx-revoke-access">
+    <div data-testid="p2p-revoke-access">
       <p>
-        Disabling SDX services asks SDX to revoke all of this integration&apos;s SDX access when you submit the
-        integration: pending requests are withdrawn, and approved access is removed from the integration once SDX
+        Disabling P2P services asks P2P to revoke all of this integration&apos;s P2P access when you submit the
+        integration: pending requests are withdrawn, and approved access is removed from the integration once P2P
         confirms the revocation.
       </p>
-      {state === 'loading' && <p>Loading the current SDX access of this integration…</p>}
+      {state === 'loading' && <p>Loading the current P2P access of this integration…</p>}
       {state === 'failed' && (
         <p>
-          The current SDX access of this integration could not be loaded, so it is not listed here. Disabling SDX
+          The current P2P access of this integration could not be loaded, so it is not listed here. Disabling P2P
           services still revokes all of it.
         </p>
       )}
@@ -120,38 +120,38 @@ const SdxRevokeAccessModal = ({ openModal, state, approved, pending, catalog, on
           <AccessList
             title="Approved access (will be revoked)"
             resourceServers={withCatalogDetails(approved, catalog)}
-            testId="sdx-revoke-approved"
+            testId="p2p-revoke-approved"
           />
           <AccessList
             title="Pending requests (will be withdrawn)"
             resourceServers={withCatalogDetails(pending, catalog)}
-            testId="sdx-revoke-pending"
+            testId="p2p-revoke-pending"
           />
         </>
       )}
       <Warning>
-        Re-enabling SDX services later does not restore this access. You would need to send a new request to SDX and
-        have the API providers approve it again in the SDX portal.
+        Re-enabling P2P services later does not restore this access. You would need to send a new request to P2P and
+        have the API providers approve it again in the P2P portal.
       </Warning>
     </div>
   );
 
   return (
     <CenteredModal
-      id="sdx-revoke-access-modal"
-      title="Disable SDX Services"
+      id="p2p-revoke-access-modal"
+      title="Disable P2P Services"
       content={content}
       openModal={openModal}
       handleClose={handleClose}
       onConfirm={onConfirm}
-      confirmText="Disable SDX services"
+      confirmText="Disable P2P services"
       buttonStyle="danger"
       disableConfirm={state === 'loading'}
       closeOnBackgroundClick={false}
-      // Closing means cancelling here, which puts SDX back on, so confirming closes the modal itself.
+      // Closing means cancelling here, which puts P2P back on, so confirming closes the modal itself.
       skipCloseOnConfirm
     />
   );
 };
 
-export default SdxRevokeAccessModal;
+export default P2pRevokeAccessModal;

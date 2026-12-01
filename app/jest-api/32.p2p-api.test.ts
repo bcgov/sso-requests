@@ -5,27 +5,27 @@ import { getConfiguration } from '@app/utils/authenticate';
 import { getAdminClient } from '@app/keycloak/adminClient';
 import { getUserById } from '@app/queries/user';
 import { getPrivacyZoneURI } from '@app/utils/bcsc-client';
-import * as sdxServices from '@app/controllers/sdx-services';
-import { getSdxSubsystemStatus } from '@app/controllers/sdx-services';
+import * as p2pController from '@app/controllers/p2p-services';
+import { getP2pSubsystemStatus } from '@app/controllers/p2p-services';
 import { systemActor, userActor, withActor } from '@sso/audit/server';
-import { SDXResourceServer, Session } from '@app/shared/interfaces';
+import { P2PResourceServer, Session } from '@app/shared/interfaces';
 import { TEAM_ADMIN_IDIR_EMAIL_01, TEAM_ADMIN_IDIR_USERID_01 } from './helpers/fixtures';
 import { buildIntegration } from './helpers/modules/common';
 import { deleteIntegration, updateIntegration } from './helpers/modules/integrations';
 import {
-  deleteSdxAllowedAccess,
-  getSdxAllowedAccess,
-  getSdxAllowedAccessWithoutId,
-  getSdxResourceServers,
-  postSdxResourceServers,
-  putSdxAllowedAccess,
-  putSdxAllowedAccessWithRawAuthorization,
-} from './helpers/modules/sdx';
+  deleteP2pAllowedAccess,
+  getP2pAllowedAccess,
+  getP2pAllowedAccessWithoutId,
+  getP2pResourceServers,
+  postP2pResourceServers,
+  putP2pAllowedAccess,
+  putP2pAllowedAccessWithRawAuthorization,
+} from './helpers/modules/p2p';
 import { cleanUpDatabaseTables } from './helpers/utils';
 import { clearMockAuth, createMockAuth } from './mocks/authenticate';
 import { Integration } from '@app/interfaces/Request';
-import { SDX_ENVIRONMENTS } from '@app/utils/constants';
-import { SDX_UNAVAILABLE_MESSAGE, clearSdxTokenCache } from '@app/utils/sdx-client';
+import { P2P_ENVIRONMENTS } from '@app/utils/constants';
+import { P2P_UNAVAILABLE_MESSAGE, clearP2pTokenCache } from '@app/utils/p2p-client';
 
 jest.mock('@app/keycloak/adminClient', () => {
   return {
@@ -49,17 +49,17 @@ jest.mock('@app/utils/bcsc-client', () => ({
   getPrivacyZoneURI: jest.fn(),
 }));
 
-const SDX_API = 'https://sdx.example.com/api';
-const SDX_TOKEN_URL = 'https://sdx.example.com/token';
-const NON_PRODUCTION_ENV = SDX_ENVIRONMENTS['sandbox']['non-production'];
-const PRODUCTION_ENV = SDX_ENVIRONMENTS['sandbox']['production'];
+const P2P_API = 'https://p2p.example.com/api';
+const P2P_TOKEN_URL = 'https://p2p.example.com/token';
+const NON_PRODUCTION_ENV = P2P_ENVIRONMENTS['sandbox']['non-production'];
+const PRODUCTION_ENV = P2P_ENVIRONMENTS['sandbox']['production'];
 
-// The shape SDX answers a successful access request with.
+// The shape P2P answers a successful access request with.
 const SUBMISSION_ID = '9f3c2f3a-1c1e-4c79-8e34-9f6f2b6b9d8a';
 
 const scope = (label: string) => ({ label, description: `${label} description` });
 
-const nonProductionResourceServer: SDXResourceServer = {
+const nonProductionResourceServer: P2PResourceServer = {
   id: 'health-rs',
   name: 'Health Resource Server',
   organization: 'Ministry of Health',
@@ -75,7 +75,7 @@ const nonProductionResourceServer: SDXResourceServer = {
   ],
 };
 
-const productionResourceServer: SDXResourceServer = {
+const productionResourceServer: P2PResourceServer = {
   id: 'finance-rs',
   name: 'Finance Resource Server',
   organization: 'Ministry of Finance',
@@ -83,13 +83,13 @@ const productionResourceServer: SDXResourceServer = {
   services: [{ name: 'payment-api', title: 'Payment API', version: 'v1', scopes: [scope('payment.read')] }],
 };
 
-// What the SDX API offers unless a test sets its own catalog; access requests are checked against it.
-const defaultCatalog: Record<string, SDXResourceServer[]> = {
+// What the P2P API offers unless a test sets its own catalog; access requests are checked against it.
+const defaultCatalog: Record<string, P2PResourceServer[]> = {
   [NON_PRODUCTION_ENV]: [nonProductionResourceServer],
   [PRODUCTION_ENV]: [productionResourceServer],
 };
 
-const selectedResourceServer = (environment: string, scopes: string[], overrides: Partial<SDXResourceServer> = {}) =>
+const selectedResourceServer = (environment: string, scopes: string[], overrides: Partial<P2PResourceServer> = {}) =>
   ({
     id: 'health-rs',
     name: 'Health Resource Server',
@@ -97,7 +97,7 @@ const selectedResourceServer = (environment: string, scopes: string[], overrides
     environment,
     services: [{ name: 'patient-api', title: 'Patient API', version: 'v1', scopes }],
     ...overrides,
-  } as SDXResourceServer);
+  } as P2PResourceServer);
 
 const jsonResponse = (data: any, ok = true) => ({
   ok,
@@ -117,9 +117,9 @@ const statusResponse = (status: number, headers: Record<string, string> = {}) =>
 // What undici's fetch throws when the connection fails.
 const networkError = (code: string) => Object.assign(new TypeError('fetch failed'), { cause: { code } });
 
-type SdxFetchOptions = {
-  resourceServers?: Record<string, SDXResourceServer[]>;
-  allowedServices?: Record<string, SDXResourceServer[]>;
+type P2pFetchOptions = {
+  resourceServers?: Record<string, P2PResourceServer[]>;
+  allowedServices?: Record<string, P2PResourceServer[]>;
   accessRequestOk?: boolean;
   accessRequestBody?: any;
   failOn?: (url: string) => boolean;
@@ -131,7 +131,7 @@ type SdxFetchOptions = {
 const fetchMock = jest.fn();
 global.fetch = fetchMock as any;
 
-const setUpSdxApi = (options: SdxFetchOptions = {}) => {
+const setUpP2pApi = (options: P2pFetchOptions = {}) => {
   const attempts = new Map<string, number>();
   fetchMock.mockImplementation(async (url: string) => {
     const attempt = (attempts.get(url) ?? 0) + 1;
@@ -139,9 +139,9 @@ const setUpSdxApi = (options: SdxFetchOptions = {}) => {
     const override = options.respond?.(url, attempt);
     if (override !== undefined) return override;
 
-    if (options.failOn?.(url)) throw new Error('SDX API is unavailable');
+    if (options.failOn?.(url)) throw new Error('P2P API is unavailable');
 
-    if (url === SDX_TOKEN_URL) return jsonResponse({ access_token: 'sdx-access-token', expires_in: 300 });
+    if (url === P2P_TOKEN_URL) return jsonResponse({ access_token: 'p2p-access-token', expires_in: 300 });
 
     const parsed = new URL(url);
     const environment = parsed.searchParams.get('environment') || '';
@@ -166,11 +166,11 @@ const setUpSdxApi = (options: SdxFetchOptions = {}) => {
       return jsonResponse({ status: options.subsystemStatus ?? 'registered' });
     }
 
-    throw new Error(`Unexpected SDX call: ${url}`);
+    throw new Error(`Unexpected P2P call: ${url}`);
   });
 };
 
-const sdxApiCalls = (path: string) =>
+const p2pApiCalls = (path: string) =>
   fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.includes(path));
 
 const keycloak = {
@@ -239,10 +239,10 @@ const setUpKeycloak = ({
 const adminClientEnvironments = () => (getAdminClient as jest.Mock).mock.calls.map(([args]) => args.environment).sort();
 
 // Called directly rather than through their routes, so each runs under the actor its route would set.
-const createSdxRequest = (session: Session, integration: Integration) =>
-  withActor(userActor(session.idir_userid!, 'Test User'), () => sdxServices.createSdxRequest(session, integration));
-const processSdxWorkflowUpdates = (...args: Parameters<typeof sdxServices.processSdxWorkflowUpdates>) =>
-  withActor(systemActor('sdx-callback'), () => sdxServices.processSdxWorkflowUpdates(...args));
+const createP2pRequest = (session: Session, integration: Integration) =>
+  withActor(userActor(session.idir_userid!, 'Test User'), () => p2pController.createP2pRequest(session, integration));
+const processP2pWorkflowUpdates = (...args: Parameters<typeof p2pController.processP2pWorkflowUpdates>) =>
+  withActor(systemActor('p2p-callback'), () => p2pController.processP2pWorkflowUpdates(...args));
 
 const adminSession = {
   idir_userid: TEAM_ADMIN_IDIR_USERID_01,
@@ -262,29 +262,29 @@ const jwks = {
 };
 
 const signToken = ({ keyid = signingKeyId as string, tokenIssuer = issuer, key = signingKeys.privateKey } = {}) =>
-  jwt.sign({ sub: 'sdx-system' }, key, { algorithm: 'RS256', keyid, issuer: tokenIssuer, expiresIn: '5m' });
+  jwt.sign({ sub: 'p2p-system' }, key, { algorithm: 'RS256', keyid, issuer: tokenIssuer, expiresIn: '5m' });
 
-const buildSdxIntegration = async (
+const buildP2pIntegration = async (
   projectName: string,
   attributes: Record<string, any> = {},
-): Promise<Omit<Integration, 'sdxServices'> & { id: number; sdxServices?: any }> => {
+): Promise<Omit<Integration, 'p2pServices'> & { id: number; p2pServices?: any }> => {
   const integration = await buildIntegration({ projectName, prodEnv: true, submitted: true });
   const id = integration.body.id!;
-  const sdxAttributes = { sdxEnabled: true, clientId: 'test-client', status: 'applied', ...attributes };
-  await models.request.update(sdxAttributes, { where: { id } });
-  return { ...integration.body, ...sdxAttributes, id } as Omit<Integration, 'sdxServices'> & {
+  const p2pAttributes = { p2pEnabled: true, clientId: 'test-client', status: 'applied', ...attributes };
+  await models.request.update(p2pAttributes, { where: { id } });
+  return { ...integration.body, ...p2pAttributes, id } as Omit<Integration, 'p2pServices'> & {
     id: number;
-    sdxServices?: any;
+    p2pServices?: any;
   };
 };
 
-const withSdxServices = (
-  integration: Omit<Integration, 'sdxServices'> & { id: number },
-  resourceServers: SDXResourceServer[],
+const withP2pServices = (
+  integration: Omit<Integration, 'p2pServices'> & { id: number },
+  resourceServers: P2PResourceServer[],
 ) =>
   ({
     ...integration,
-    sdxServices: {
+    p2pServices: {
       integrationId: integration.id,
       clientId: '',
       privacyZone: '',
@@ -294,22 +294,22 @@ const withSdxServices = (
   } as Integration);
 
 beforeAll(() => {
-  process.env.NEXT_PUBLIC_INCLUDE_SDX_SERVICES = 'true';
+  process.env.NEXT_PUBLIC_INCLUDE_P2P_SERVICES = 'true';
 });
 
-describe('SDX APIs', () => {
+describe('P2P APIs', () => {
   beforeAll(async () => {
     process.env.NEXT_PUBLIC_APP_ENV = 'test';
-    process.env.SDX_API = SDX_API;
-    process.env.SDX_TOKEN_URL = SDX_TOKEN_URL;
+    process.env.P2P_API = P2P_API;
+    process.env.P2P_TOKEN_URL = P2P_TOKEN_URL;
     // Retries happen without waiting; the backoff itself is not what these tests check.
-    process.env.SDX_RETRY_BASE_DELAY_MS = '0';
+    process.env.P2P_RETRY_BASE_DELAY_MS = '0';
     await cleanUpDatabaseTables();
   });
 
   beforeEach(() => {
     jest.clearAllMocks();
-    clearSdxTokenCache();
+    clearP2pTokenCache();
     createMockAuth(TEAM_ADMIN_IDIR_USERID_01, TEAM_ADMIN_IDIR_EMAIL_01, ['sso-admin']);
     (getConfiguration as jest.Mock).mockResolvedValue({ jwks, issuer });
     (getUserById as jest.Mock).mockResolvedValue({
@@ -318,25 +318,25 @@ describe('SDX APIs', () => {
       idirEmail: TEAM_ADMIN_IDIR_EMAIL_01,
     });
     (getPrivacyZoneURI as jest.Mock).mockResolvedValue('urn:ca:bc:gov:health:prod');
-    setUpSdxApi();
+    setUpP2pApi();
     setUpKeycloak();
   });
 
   describe('List resource servers', () => {
     it('Returns the resource servers of every environment', async () => {
-      setUpSdxApi({
+      setUpP2pApi({
         resourceServers: {
           [NON_PRODUCTION_ENV]: [nonProductionResourceServer],
           [PRODUCTION_ENV]: [productionResourceServer],
         },
       });
 
-      const result = await getSdxResourceServers();
+      const result = await getP2pResourceServers();
 
       expect(result.status).toBe(200);
       expect(Array.isArray(result.body)).toBe(true);
       expect(result.body).toHaveLength(2);
-      expect(result.body.map((resourceServer: SDXResourceServer) => resourceServer.environment)).toEqual([
+      expect(result.body.map((resourceServer: P2PResourceServer) => resourceServer.environment)).toEqual([
         PRODUCTION_ENV,
         NON_PRODUCTION_ENV,
       ]);
@@ -357,25 +357,25 @@ describe('SDX APIs', () => {
     });
 
     it('Requests each environment with a bearer token', async () => {
-      await getSdxResourceServers();
+      await getP2pResourceServers();
 
-      expect(sdxApiCalls('/resource-servers')).toEqual([
-        `${SDX_API}/resource-servers?environment=${PRODUCTION_ENV}`,
-        `${SDX_API}/resource-servers?environment=${NON_PRODUCTION_ENV}`,
+      expect(p2pApiCalls('/resource-servers')).toEqual([
+        `${P2P_API}/resource-servers?environment=${PRODUCTION_ENV}`,
+        `${P2P_API}/resource-servers?environment=${NON_PRODUCTION_ENV}`,
       ]);
       const [, options] = fetchMock.mock.calls.find(([url]) => String(url).includes('/resource-servers'))!;
-      expect(options.headers.Authorization).toBe('Bearer sdx-access-token');
+      expect(options.headers.Authorization).toBe('Bearer p2p-access-token');
     });
 
     it('Uses the production environment values when the app runs in production', async () => {
       process.env.NEXT_PUBLIC_APP_ENV = 'production';
 
       try {
-        await getSdxResourceServers();
+        await getP2pResourceServers();
 
-        expect(sdxApiCalls('/resource-servers')).toEqual([
-          `${SDX_API}/resource-servers?environment=bc`,
-          `${SDX_API}/resource-servers?environment=bct`,
+        expect(p2pApiCalls('/resource-servers')).toEqual([
+          `${P2P_API}/resource-servers?environment=bc`,
+          `${P2P_API}/resource-servers?environment=bct`,
         ]);
       } finally {
         // Always restore, otherwise a failed assertion above would leak into every later test.
@@ -386,113 +386,113 @@ describe('SDX APIs', () => {
     it('Rejects unauthenticated requests', async () => {
       clearMockAuth();
 
-      const result = await getSdxResourceServers();
+      const result = await getP2pResourceServers();
 
       expect(result.status).toBe(401);
       expect(fetchMock).not.toHaveBeenCalled();
     });
 
     it('Rejects unsupported methods', async () => {
-      const result = await postSdxResourceServers();
+      const result = await postP2pResourceServers();
 
       expect(result.status).toBe(405);
       expect(result.headers.allow).toContain('GET');
     });
 
-    it('Fails gracefully when the SDX API is unavailable', async () => {
-      setUpSdxApi({ failOn: (url) => url.includes('/resource-servers') });
+    it('Fails gracefully when the P2P API is unavailable', async () => {
+      setUpP2pApi({ failOn: (url) => url.includes('/resource-servers') });
 
-      const result = await getSdxResourceServers();
+      const result = await getP2pResourceServers();
 
       expect(result.status).toBe(422);
-      expect(result.body.message).toBe('Failed to fetch SDX resource servers');
+      expect(result.body.message).toBe('Failed to fetch P2P resource servers');
     });
 
-    it('Fails gracefully when the SDX token cannot be fetched', async () => {
-      setUpSdxApi({ failOn: (url) => url === SDX_TOKEN_URL });
+    it('Fails gracefully when the P2P token cannot be fetched', async () => {
+      setUpP2pApi({ failOn: (url) => url === P2P_TOKEN_URL });
 
-      const result = await getSdxResourceServers();
+      const result = await getP2pResourceServers();
 
       expect(result.status).toBe(422);
-      expect(result.body.message).toBe('Failed to fetch SDX resource servers');
+      expect(result.body.message).toBe('Failed to fetch P2P resource servers');
     });
   });
 
   describe('Allowed access for a client', () => {
     it('Returns the approved access of every environment for the client', async () => {
-      const integration = await buildSdxIntegration('sdx-allowed-access');
-      setUpSdxApi({
+      const integration = await buildP2pIntegration('p2p-allowed-access');
+      setUpP2pApi({
         allowedServices: {
           [`${NON_PRODUCTION_ENV}:approved`]: [nonProductionResourceServer],
           [`${PRODUCTION_ENV}:approved`]: [productionResourceServer],
         },
       });
 
-      const result = await getSdxAllowedAccess(integration.id, 'approved');
+      const result = await getP2pAllowedAccess(integration.id, 'approved');
 
       expect(result.status).toBe(200);
       expect(result.body.clientId).toBe('test-client');
       expect(result.body.resourceServers).toHaveLength(2);
-      expect(result.body.resourceServers.map((resourceServer: SDXResourceServer) => resourceServer.id)).toEqual([
+      expect(result.body.resourceServers.map((resourceServer: P2PResourceServer) => resourceServer.id)).toEqual([
         'finance-rs',
         'health-rs',
       ]);
     });
 
     it('Defaults to the approved status and forwards the requested status', async () => {
-      const integration = await buildSdxIntegration('sdx-allowed-access-status');
+      const integration = await buildP2pIntegration('p2p-allowed-access-status');
 
-      await getSdxAllowedAccess(integration.id);
+      await getP2pAllowedAccess(integration.id);
       expect(
-        sdxApiCalls(`/integrations/${integration.id}/allowed-services`).every((url) => url.includes('status=approved')),
+        p2pApiCalls(`/integrations/${integration.id}/allowed-services`).every((url) => url.includes('status=approved')),
       ).toBe(true);
 
       fetchMock.mockClear();
 
-      await getSdxAllowedAccess(integration.id, 'pending');
-      expect(sdxApiCalls(`/integrations/${integration.id}/allowed-services`)).toEqual([
-        `${SDX_API}/integrations/${integration.id}/allowed-services?environment=${PRODUCTION_ENV}&status=pending`,
-        `${SDX_API}/integrations/${integration.id}/allowed-services?environment=${NON_PRODUCTION_ENV}&status=pending`,
+      await getP2pAllowedAccess(integration.id, 'pending');
+      expect(p2pApiCalls(`/integrations/${integration.id}/allowed-services`)).toEqual([
+        `${P2P_API}/integrations/${integration.id}/allowed-services?environment=${PRODUCTION_ENV}&status=pending`,
+        `${P2P_API}/integrations/${integration.id}/allowed-services?environment=${NON_PRODUCTION_ENV}&status=pending`,
       ]);
     });
 
     it('Rejects requests without an integration id', async () => {
-      const result = await getSdxAllowedAccessWithoutId();
+      const result = await getP2pAllowedAccessWithoutId();
 
       expect(result.status).toBe(400);
       expect(result.body.message).toBe('Integration ID is required');
     });
 
     it('Rejects unauthenticated requests', async () => {
-      const integration = await buildSdxIntegration('sdx-allowed-access-unauthenticated');
+      const integration = await buildP2pIntegration('p2p-allowed-access-unauthenticated');
       clearMockAuth();
 
-      const result = await getSdxAllowedAccess(integration.id);
+      const result = await getP2pAllowedAccess(integration.id);
 
       expect(result.status).toBe(401);
     });
 
     it('Fails when the integration does not exist', async () => {
-      const result = await getSdxAllowedAccess(999999);
+      const result = await getP2pAllowedAccess(999999);
 
       expect(result.status).toBe(422);
       expect(result.body.message).toBe('Request not found');
     });
 
-    it('Fails gracefully when the SDX API is unavailable', async () => {
-      const integration = await buildSdxIntegration('sdx-allowed-access-failure');
-      setUpSdxApi({ failOn: (url) => url.includes('/allowed-services') });
+    it('Fails gracefully when the P2P API is unavailable', async () => {
+      const integration = await buildP2pIntegration('p2p-allowed-access-failure');
+      setUpP2pApi({ failOn: (url) => url.includes('/allowed-services') });
 
-      const result = await getSdxAllowedAccess(integration.id);
+      const result = await getP2pAllowedAccess(integration.id);
 
       expect(result.status).toBe(422);
-      expect(result.body.message).toBe('Failed to fetch SDX services');
+      expect(result.body.message).toBe('Failed to fetch P2P services');
     });
 
     it('Rejects unsupported methods', async () => {
-      const integration = await buildSdxIntegration('sdx-allowed-access-method');
+      const integration = await buildP2pIntegration('p2p-allowed-access-method');
 
-      const result = await deleteSdxAllowedAccess(integration.id);
+      const result = await deleteP2pAllowedAccess(integration.id);
 
       expect(result.status).toBe(405);
       expect(result.headers.allow).toContain('GET');
@@ -500,17 +500,17 @@ describe('SDX APIs', () => {
     });
   });
 
-  describe('Creating an SDX access request', () => {
-    it('Stores the submission in the sdx_requests table', async () => {
-      const integration = await buildSdxIntegration('sdx-create-request');
+  describe('Creating an P2P access request', () => {
+    it('Stores the submission in the p2p_requests table', async () => {
+      const integration = await buildP2pIntegration('p2p-create-request');
       const resourceServers = [selectedResourceServer(NON_PRODUCTION_ENV, ['patient.read'])];
-      setUpSdxApi({ accessRequestBody: { submissionId: 'submission-123' } });
+      setUpP2pApi({ accessRequestBody: { submissionId: 'submission-123' } });
 
-      const result = await createSdxRequest(adminSession, withSdxServices(integration, resourceServers));
+      const result = await createP2pRequest(adminSession, withP2pServices(integration, resourceServers));
 
       expect(result.success).toBe(true);
 
-      const stored: any = await models.SdxRequest.findOne({ where: { request_id: integration.id } });
+      const stored: any = await models.P2pRequest.findOne({ where: { request_id: integration.id } });
       expect(stored).not.toBeNull();
       expect(stored.submission_id).toBe('submission-123');
       expect(stored.access_request.resourceServers[0].services[0].scopes).toEqual(['patient.read']);
@@ -527,22 +527,22 @@ describe('SDX APIs', () => {
       );
     });
 
-    it('Posts the access request payload to the SDX API', async () => {
-      const integration = await buildSdxIntegration('sdx-create-request-payload');
+    it('Posts the access request payload to the P2P API', async () => {
+      const integration = await buildP2pIntegration('p2p-create-request-payload');
       const requested = {
         ...selectedResourceServer(NON_PRODUCTION_ENV, ['patient.read']),
         name: 'Renamed by the client',
         approved: true,
       };
 
-      await createSdxRequest(adminSession, {
-        ...withSdxServices(integration, [requested as SDXResourceServer]),
-        sdxServices: { resourceServers: [requested], status: 'approved' },
+      await createP2pRequest(adminSession, {
+        ...withP2pServices(integration, [requested as P2PResourceServer]),
+        p2pServices: { resourceServers: [requested], status: 'approved' },
       } as unknown as Integration);
 
       const [, options] = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/access-requests'))!;
       expect(options.method).toBe('POST');
-      expect(options.headers.Authorization).toBe('Bearer sdx-access-token');
+      expect(options.headers.Authorization).toBe('Bearer p2p-access-token');
       // Rebuilt from the catalog: fields the client added or changed are not forwarded.
       expect(JSON.parse(options.body)).toEqual({
         integrationId: integration.id,
@@ -577,16 +577,16 @@ describe('SDX APIs', () => {
       ],
       ['a resource server of another environment', selectedResourceServer(PRODUCTION_ENV, ['patient.read'])],
     ])('Rejects %s before anything is sent or recorded', async (_, resourceServer) => {
-      const integration = await buildSdxIntegration('sdx-create-request-unknown');
+      const integration = await buildP2pIntegration('p2p-create-request-unknown');
 
       await expect(
-        createSdxRequest(adminSession, withSdxServices(integration, [resourceServer as SDXResourceServer])),
-      ).rejects.toMatchObject({ status: 400, message: expect.stringContaining('SDX scopes not offered by SDX') });
+        createP2pRequest(adminSession, withP2pServices(integration, [resourceServer as P2PResourceServer])),
+      ).rejects.toMatchObject({ status: 400, message: expect.stringContaining('P2P scopes not offered by P2P') });
 
-      expect(sdxApiCalls('/access-requests')).toHaveLength(0);
+      expect(p2pApiCalls('/access-requests')).toHaveLength(0);
       expect(getAdminClient).not.toHaveBeenCalled();
       expect(
-        await models.event.findOne({ where: { requestId: integration.id, eventCode: 'sdx-request-create' } }),
+        await models.event.findOne({ where: { requestId: integration.id, eventCode: 'p2p-request-create' } }),
       ).toBeNull();
     });
 
@@ -630,23 +630,23 @@ describe('SDX APIs', () => {
       ],
       ['services that are not a list', { services: { name: 'patient-api' } }, 'resourceServers[0].services'],
     ])('Rejects %s as a malformed request', async (_, overrides, field) => {
-      const integration = await buildSdxIntegration('sdx-create-request-malformed');
+      const integration = await buildP2pIntegration('p2p-create-request-malformed');
       const resourceServer = { ...selectedResourceServer(NON_PRODUCTION_ENV, ['patient.read']), ...overrides };
 
       await expect(
-        createSdxRequest(adminSession, withSdxServices(integration, [resourceServer as any])),
-      ).rejects.toMatchObject({ status: 400, message: `Invalid SDX access request: ${field}` });
+        createP2pRequest(adminSession, withP2pServices(integration, [resourceServer as any])),
+      ).rejects.toMatchObject({ status: 400, message: `Invalid P2P access request: ${field}` });
 
-      expect(sdxApiCalls('/resource-servers')).toHaveLength(0);
-      expect(sdxApiCalls('/access-requests')).toHaveLength(0);
+      expect(p2pApiCalls('/resource-servers')).toHaveLength(0);
+      expect(p2pApiCalls('/access-requests')).toHaveLength(0);
       expect(
-        await models.event.findOne({ where: { requestId: integration.id, eventCode: 'sdx-request-create' } }),
+        await models.event.findOne({ where: { requestId: integration.id, eventCode: 'p2p-request-create' } }),
       ).toBeNull();
     });
 
-    it('Keeps the scopes the request no longer asks for until SDX confirms it', async () => {
-      const integration = await buildSdxIntegration('sdx-create-request-keeps-dropped-scopes');
-      setUpSdxApi({
+    it('Keeps the scopes the request no longer asks for until P2P confirms it', async () => {
+      const integration = await buildP2pIntegration('p2p-create-request-keeps-dropped-scopes');
+      setUpP2pApi({
         subsystemStatus: 'registered',
         allowedServices: {
           [`${NON_PRODUCTION_ENV}:approved`]: [
@@ -659,25 +659,25 @@ describe('SDX APIs', () => {
         existingOptionalClientScopes: ['patient.read', 'patient.write'],
       });
 
-      await createSdxRequest(
+      await createP2pRequest(
         adminSession,
-        withSdxServices(integration, [selectedResourceServer(NON_PRODUCTION_ENV, ['patient.read'])]),
+        withP2pServices(integration, [selectedResourceServer(NON_PRODUCTION_ENV, ['patient.read'])]),
       );
 
-      // SDX's callback carries the full approved access and removes patient.write once SDX has revoked it.
+      // P2P's callback carries the full approved access and removes patient.write once P2P has revoked it.
       expect(keycloak.delOptionalClientScope).not.toHaveBeenCalled();
       expect(keycloak.delDefaultClientScope).not.toHaveBeenCalled();
-      expect(sdxApiCalls('/allowed-services')).toHaveLength(0);
+      expect(p2pApiCalls('/allowed-services')).toHaveLength(0);
       expect(fetchMock.mock.calls.some(([url]) => /\/integrations\/\d+$/.test(String(url)))).toBe(false);
     });
 
     it('Creates the keycloak client scopes that do not exist yet', async () => {
-      const integration = await buildSdxIntegration('sdx-create-request-scopes');
+      const integration = await buildP2pIntegration('p2p-create-request-scopes');
       setUpKeycloak({ existingClientScopes: ['patient.read'] });
 
-      await createSdxRequest(
+      await createP2pRequest(
         adminSession,
-        withSdxServices(integration, [selectedResourceServer(NON_PRODUCTION_ENV, ['patient.read', 'patient.write'])]),
+        withP2pServices(integration, [selectedResourceServer(NON_PRODUCTION_ENV, ['patient.read', 'patient.write'])]),
       );
       const createdScopes = keycloak.clientScopesCreate.mock.calls.map(([args]) => args.name);
       expect(createdScopes).toEqual(['patient.write', 'patient.write']);
@@ -688,109 +688,109 @@ describe('SDX APIs', () => {
       );
     });
 
-    it('Fails and stores nothing when the SDX API rejects the request', async () => {
-      const integration = await buildSdxIntegration('sdx-create-request-rejected');
-      setUpSdxApi({ accessRequestOk: false, accessRequestBody: { message: 'invalid payload' } });
+    it('Fails and stores nothing when the P2P API rejects the request', async () => {
+      const integration = await buildP2pIntegration('p2p-create-request-rejected');
+      setUpP2pApi({ accessRequestOk: false, accessRequestBody: { message: 'invalid payload' } });
 
       await expect(
-        createSdxRequest(
+        createP2pRequest(
           adminSession,
-          withSdxServices(integration, [selectedResourceServer(NON_PRODUCTION_ENV, ['patient.read'])]),
+          withP2pServices(integration, [selectedResourceServer(NON_PRODUCTION_ENV, ['patient.read'])]),
         ),
-      ).rejects.toThrow('Failed to process request for SDX services');
+      ).rejects.toThrow('Failed to process request for P2P services');
 
-      const stored = await models.SdxRequest.findOne({ where: { request_id: integration.id } });
+      const stored = await models.P2pRequest.findOne({ where: { request_id: integration.id } });
       expect(stored).toBeNull();
     });
 
-    describe('SDX outages', () => {
+    describe('P2P outages', () => {
       const requested = () => [selectedResourceServer(NON_PRODUCTION_ENV, ['patient.read'])];
       const isAccessRequest = (url: string) => url.endsWith('/access-requests');
-      const tokenCalls = () => fetchMock.mock.calls.filter(([url]) => url === SDX_TOKEN_URL);
+      const tokenCalls = () => fetchMock.mock.calls.filter(([url]) => url === P2P_TOKEN_URL);
       const accepted = (status: number, body: any) => ({ ...jsonResponse(body), status });
 
-      it('Retries a 503 from SDX and records the one submission that succeeds', async () => {
-        const integration = await buildSdxIntegration('sdx-outage-recovers');
-        setUpSdxApi({
+      it('Retries a 503 from P2P and records the one submission that succeeds', async () => {
+        const integration = await buildP2pIntegration('p2p-outage-recovers');
+        setUpP2pApi({
           respond: (url, attempt) => (isAccessRequest(url) && attempt <= 2 ? statusResponse(503) : undefined),
         });
 
-        await createSdxRequest(adminSession, withSdxServices(integration, requested()));
+        await createP2pRequest(adminSession, withP2pServices(integration, requested()));
 
-        expect(sdxApiCalls('/access-requests')).toHaveLength(3);
-        const stored = await models.SdxRequest.findAll({ where: { request_id: integration.id } });
+        expect(p2pApiCalls('/access-requests')).toHaveLength(3);
+        const stored = await models.P2pRequest.findAll({ where: { request_id: integration.id } });
         expect(stored).toHaveLength(1);
         const events = await models.event.findAll({
-          where: { requestId: integration.id, eventCode: 'sdx-request-create' },
+          where: { requestId: integration.id, eventCode: 'p2p-request-create' },
         });
         expect(events.map((event: any) => event.outcome).sort()).toEqual(['requested', 'success']);
       });
 
       it.each([502, 503, 504])('Retries a POST that failed with %i', async (status) => {
-        const integration = await buildSdxIntegration(`sdx-outage-status-${status}`);
-        setUpSdxApi({
+        const integration = await buildP2pIntegration(`p2p-outage-status-${status}`);
+        setUpP2pApi({
           respond: (url, attempt) => (isAccessRequest(url) && attempt === 1 ? statusResponse(status) : undefined),
         });
 
-        await createSdxRequest(adminSession, withSdxServices(integration, requested()));
+        await createP2pRequest(adminSession, withP2pServices(integration, requested()));
 
-        expect(sdxApiCalls('/access-requests')).toHaveLength(2);
+        expect(p2pApiCalls('/access-requests')).toHaveLength(2);
       });
 
-      it('Retries a problem+json error from SDX, then succeeds', async () => {
-        const integration = await buildSdxIntegration('sdx-outage-problem');
+      it('Retries a problem+json error from P2P, then succeeds', async () => {
+        const integration = await buildP2pIntegration('p2p-outage-problem');
         const problem = {
           ...statusResponse(502, { 'content-type': 'application/problem+json' }),
-          json: async () => ({ type: 'about:blank', title: 'Bad Gateway', status: 502, requestId: 'sdx-req-1' }),
+          json: async () => ({ type: 'about:blank', title: 'Bad Gateway', status: 502, requestId: 'p2p-req-1' }),
         };
-        setUpSdxApi({ respond: (url, attempt) => (isAccessRequest(url) && attempt === 1 ? problem : undefined) });
+        setUpP2pApi({ respond: (url, attempt) => (isAccessRequest(url) && attempt === 1 ? problem : undefined) });
 
-        await createSdxRequest(adminSession, withSdxServices(integration, requested()));
+        await createP2pRequest(adminSession, withP2pServices(integration, requested()));
 
-        expect(sdxApiCalls('/access-requests')).toHaveLength(2);
+        expect(p2pApiCalls('/access-requests')).toHaveLength(2);
       });
 
       it.each(['ECONNREFUSED', 'ECONNRESET'])('Retries a POST whose connection failed with %s', async (code) => {
-        const integration = await buildSdxIntegration(`sdx-outage-${code}`);
-        setUpSdxApi({
+        const integration = await buildP2pIntegration(`p2p-outage-${code}`);
+        setUpP2pApi({
           respond: (url, attempt) => {
             if (isAccessRequest(url) && attempt === 1) throw networkError(code);
           },
         });
 
-        await createSdxRequest(adminSession, withSdxServices(integration, requested()));
+        await createP2pRequest(adminSession, withP2pServices(integration, requested()));
 
-        expect(sdxApiCalls('/access-requests')).toHaveLength(2);
+        expect(p2pApiCalls('/access-requests')).toHaveLength(2);
       });
 
-      it('Gives up after 5 retries and reports SDX as unavailable with a 422', async () => {
-        const integration = await buildSdxIntegration('sdx-outage-persistent');
-        setUpSdxApi({ respond: (url) => (isAccessRequest(url) ? statusResponse(503) : undefined) });
+      it('Gives up after 5 retries and reports P2P as unavailable with a 422', async () => {
+        const integration = await buildP2pIntegration('p2p-outage-persistent');
+        setUpP2pApi({ respond: (url) => (isAccessRequest(url) ? statusResponse(503) : undefined) });
 
-        const result = createSdxRequest(adminSession, withSdxServices(integration, requested()));
+        const result = createP2pRequest(adminSession, withP2pServices(integration, requested()));
 
-        await expect(result).rejects.toMatchObject({ status: 422, message: SDX_UNAVAILABLE_MESSAGE });
-        expect(sdxApiCalls('/access-requests')).toHaveLength(6);
-        expect(await models.SdxRequest.findOne({ where: { request_id: integration.id } })).toBeNull();
+        await expect(result).rejects.toMatchObject({ status: 422, message: P2P_UNAVAILABLE_MESSAGE });
+        expect(p2pApiCalls('/access-requests')).toHaveLength(6);
+        expect(await models.P2pRequest.findOne({ where: { request_id: integration.id } })).toBeNull();
       });
 
       it.each([400, 401, 403, 404, 408, 409, 422, 429, 500])(
         'Fails at once on a %i without resending it',
         async (status) => {
-          const integration = await buildSdxIntegration(`sdx-outage-no-retry-${status}`);
-          setUpSdxApi({ respond: (url) => (isAccessRequest(url) ? statusResponse(status) : undefined) });
+          const integration = await buildP2pIntegration(`p2p-outage-no-retry-${status}`);
+          setUpP2pApi({ respond: (url) => (isAccessRequest(url) ? statusResponse(status) : undefined) });
 
-          await expect(createSdxRequest(adminSession, withSdxServices(integration, requested()))).rejects.toThrow(
-            'Failed to process request for SDX services',
+          await expect(createP2pRequest(adminSession, withP2pServices(integration, requested()))).rejects.toThrow(
+            'Failed to process request for P2P services',
           );
-          expect(sdxApiCalls('/access-requests')).toHaveLength(1);
-          expect(await models.SdxRequest.findOne({ where: { request_id: integration.id } })).toBeNull();
+          expect(p2pApiCalls('/access-requests')).toHaveLength(1);
+          expect(await models.P2pRequest.findOne({ where: { request_id: integration.id } })).toBeNull();
         },
       );
 
-      it('Fails at once on a misconfigured SDX URL, without calling it an outage', async () => {
-        const integration = await buildSdxIntegration('sdx-outage-bad-url');
-        setUpSdxApi({
+      it('Fails at once on a misconfigured P2P URL, without calling it an outage', async () => {
+        const integration = await buildP2pIntegration('p2p-outage-bad-url');
+        setUpP2pApi({
           respond: (url) => {
             if (isAccessRequest(url)) {
               throw Object.assign(new TypeError('Failed to parse URL from /access-requests'), {
@@ -800,25 +800,25 @@ describe('SDX APIs', () => {
           },
         });
 
-        await expect(createSdxRequest(adminSession, withSdxServices(integration, requested()))).rejects.toThrow(
-          'Failed to process request for SDX services',
+        await expect(createP2pRequest(adminSession, withP2pServices(integration, requested()))).rejects.toThrow(
+          'Failed to process request for P2P services',
         );
-        expect(sdxApiCalls('/access-requests')).toHaveLength(1);
+        expect(p2pApiCalls('/access-requests')).toHaveLength(1);
       });
 
-      it.each([200, 201, 202])('Does not resend a POST SDX answered with %i', async (status) => {
-        const integration = await buildSdxIntegration(`sdx-outage-accepted-${status}`);
-        setUpSdxApi({
+      it.each([200, 201, 202])('Does not resend a POST P2P answered with %i', async (status) => {
+        const integration = await buildP2pIntegration(`p2p-outage-accepted-${status}`);
+        setUpP2pApi({
           respond: (url) =>
             isAccessRequest(url)
               ? accepted(status, { submissionId: SUBMISSION_ID, results: { claims: 'queued' } })
               : undefined,
         });
 
-        await createSdxRequest(adminSession, withSdxServices(integration, requested()));
+        await createP2pRequest(adminSession, withP2pServices(integration, requested()));
 
-        expect(sdxApiCalls('/access-requests')).toHaveLength(1);
-        const stored: any = await models.SdxRequest.findOne({ where: { request_id: integration.id } });
+        expect(p2pApiCalls('/access-requests')).toHaveLength(1);
+        const stored: any = await models.P2pRequest.findOne({ where: { request_id: integration.id } });
         expect(stored.submission_id).toBe(SUBMISSION_ID);
       });
 
@@ -826,49 +826,49 @@ describe('SDX APIs', () => {
         ['without a submission id', accepted(200, { results: { claims: 'queued' } })],
         ['with a body that is not JSON', { ...accepted(200, {}), json: async () => JSON.parse('<html>') }],
       ])('Fails without resending a 2xx %s, and stores nothing', async (_, response) => {
-        const integration = await buildSdxIntegration(`sdx-outage-unusable-${_.length}`);
-        setUpSdxApi({ respond: (url) => (isAccessRequest(url) ? response : undefined) });
+        const integration = await buildP2pIntegration(`p2p-outage-unusable-${_.length}`);
+        setUpP2pApi({ respond: (url) => (isAccessRequest(url) ? response : undefined) });
 
-        await expect(createSdxRequest(adminSession, withSdxServices(integration, requested()))).rejects.toThrow(
-          'Failed to process request for SDX services',
+        await expect(createP2pRequest(adminSession, withP2pServices(integration, requested()))).rejects.toThrow(
+          'Failed to process request for P2P services',
         );
-        expect(sdxApiCalls('/access-requests')).toHaveLength(1);
-        expect(await models.SdxRequest.findOne({ where: { request_id: integration.id } })).toBeNull();
+        expect(p2pApiCalls('/access-requests')).toHaveLength(1);
+        expect(await models.P2pRequest.findOne({ where: { request_id: integration.id } })).toBeNull();
       });
 
       it('Gives up at once when Retry-After is past the deadline', async () => {
-        const integration = await buildSdxIntegration('sdx-outage-retry-after');
-        setUpSdxApi({
+        const integration = await buildP2pIntegration('p2p-outage-retry-after');
+        setUpP2pApi({
           respond: (url) => (isAccessRequest(url) ? statusResponse(503, { 'retry-after': '120' }) : undefined),
         });
 
-        await expect(createSdxRequest(adminSession, withSdxServices(integration, requested()))).rejects.toMatchObject({
+        await expect(createP2pRequest(adminSession, withP2pServices(integration, requested()))).rejects.toMatchObject({
           status: 422,
-          message: SDX_UNAVAILABLE_MESSAGE,
+          message: P2P_UNAVAILABLE_MESSAGE,
         });
-        expect(sdxApiCalls('/access-requests')).toHaveLength(1);
+        expect(p2pApiCalls('/access-requests')).toHaveLength(1);
       });
 
-      it('Reports SDX as unavailable with a 422 when the catalog cannot be reached', async () => {
-        setUpSdxApi({
+      it('Reports P2P as unavailable with a 422 when the catalog cannot be reached', async () => {
+        setUpP2pApi({
           respond: (url) => {
             if (url.includes('/resource-servers')) throw networkError('ENOTFOUND');
           },
         });
 
-        const result = await getSdxResourceServers();
+        const result = await getP2pResourceServers();
 
         expect(result.status).toBe(422);
-        expect(result.body.message).toBe(SDX_UNAVAILABLE_MESSAGE);
+        expect(result.body.message).toBe(P2P_UNAVAILABLE_MESSAGE);
         // Both environments, each tried once and retried 5 times.
-        expect(sdxApiCalls('/resource-servers')).toHaveLength(12);
+        expect(p2pApiCalls('/resource-servers')).toHaveLength(12);
       });
 
       describe('Token cache', () => {
-        it('Fetches one token for every SDX call of a submission', async () => {
-          const integration = await buildSdxIntegration('sdx-token-cached');
+        it('Fetches one token for every P2P call of a submission', async () => {
+          const integration = await buildP2pIntegration('p2p-token-cached');
 
-          await createSdxRequest(adminSession, withSdxServices(integration, requested()));
+          await createP2pRequest(adminSession, withP2pServices(integration, requested()));
 
           // Catalog lookup, the POST and the subsystem status all share it.
           expect(fetchMock.mock.calls.length).toBeGreaterThan(3);
@@ -876,14 +876,14 @@ describe('SDX APIs', () => {
         });
 
         it('Reuses the token across requests until it nears expiry', async () => {
-          await getSdxResourceServers();
-          await getSdxResourceServers();
+          await getP2pResourceServers();
+          await getP2pResourceServers();
           expect(tokenCalls()).toHaveLength(1);
 
           const now = Date.now();
           const clock = jest.spyOn(Date, 'now').mockReturnValue(now + 280_000);
           try {
-            await getSdxResourceServers();
+            await getP2pResourceServers();
           } finally {
             clock.mockRestore();
           }
@@ -891,45 +891,45 @@ describe('SDX APIs', () => {
         });
 
         it('Does not cache a token without expires_in', async () => {
-          setUpSdxApi({
-            respond: (url) => (url === SDX_TOKEN_URL ? jsonResponse({ access_token: 'short-lived' }) : undefined),
+          setUpP2pApi({
+            respond: (url) => (url === P2P_TOKEN_URL ? jsonResponse({ access_token: 'short-lived' }) : undefined),
           });
 
-          await getSdxResourceServers();
-          await getSdxResourceServers();
+          await getP2pResourceServers();
+          await getP2pResourceServers();
 
           // The two environments of one lookup still share an in-flight fetch; the next lookup fetches again.
           expect(tokenCalls()).toHaveLength(2);
         });
 
         it('Drops the token after a 401 without resending, so the next call fetches a fresh one', async () => {
-          const integration = await buildSdxIntegration('sdx-token-401');
-          setUpSdxApi({
+          const integration = await buildP2pIntegration('p2p-token-401');
+          setUpP2pApi({
             respond: (url, attempt) => (isAccessRequest(url) && attempt === 1 ? statusResponse(401) : undefined),
           });
 
-          await expect(createSdxRequest(adminSession, withSdxServices(integration, requested()))).rejects.toThrow(
-            'Failed to process request for SDX services',
+          await expect(createP2pRequest(adminSession, withP2pServices(integration, requested()))).rejects.toThrow(
+            'Failed to process request for P2P services',
           );
-          expect(sdxApiCalls('/access-requests')).toHaveLength(1);
+          expect(p2pApiCalls('/access-requests')).toHaveLength(1);
           expect(tokenCalls()).toHaveLength(1);
 
-          await createSdxRequest(adminSession, withSdxServices(integration, requested()));
+          await createP2pRequest(adminSession, withP2pServices(integration, requested()));
 
-          expect(sdxApiCalls('/access-requests')).toHaveLength(2);
+          expect(p2pApiCalls('/access-requests')).toHaveLength(2);
           expect(tokenCalls()).toHaveLength(2);
         });
 
         it('Retries a timed-out token fetch, sharing it between concurrent calls', async () => {
-          setUpSdxApi({
+          setUpP2pApi({
             respond: (url, attempt) => {
-              if (url === SDX_TOKEN_URL && attempt === 1) {
+              if (url === P2P_TOKEN_URL && attempt === 1) {
                 throw Object.assign(new Error('timed out'), { name: 'TimeoutError' });
               }
             },
           });
 
-          const result = await getSdxResourceServers();
+          const result = await getP2pResourceServers();
 
           expect(result.status).toBe(200);
           // Both environments wait on the same fetch, then on the same retry.
@@ -939,32 +939,32 @@ describe('SDX APIs', () => {
     });
 
     it('Rejects an access request without resource servers', async () => {
-      const integration = await buildSdxIntegration('sdx-create-request-empty');
+      const integration = await buildP2pIntegration('p2p-create-request-empty');
 
-      await expect(createSdxRequest(adminSession, withSdxServices(integration, []))).rejects.toThrow(
-        'SDX resource servers cannot be empty',
+      await expect(createP2pRequest(adminSession, withP2pServices(integration, []))).rejects.toThrow(
+        'P2P resource servers cannot be empty',
       );
 
       expect(getAdminClient).not.toHaveBeenCalled();
     });
 
-    it('Rejects an access request without SDX services', async () => {
-      const integration = await buildSdxIntegration('sdx-create-request-missing-services');
+    it('Rejects an access request without P2P services', async () => {
+      const integration = await buildP2pIntegration('p2p-create-request-missing-services');
 
-      await expect(createSdxRequest(adminSession, integration)).rejects.toThrow('SDX services cannot be empty');
+      await expect(createP2pRequest(adminSession, integration)).rejects.toThrow('P2P services cannot be empty');
 
       expect(fetchMock).not.toHaveBeenCalled();
       expect(getAdminClient).not.toHaveBeenCalled();
     });
 
     it('Skips malformed resource servers without services while creating a request', async () => {
-      const integration = await buildSdxIntegration('sdx-create-request-malformed-services');
+      const integration = await buildP2pIntegration('p2p-create-request-malformed-services');
       const resourceServers = [
         { id: 'broken-rs', environment: NON_PRODUCTION_ENV, services: undefined } as any,
         selectedResourceServer(NON_PRODUCTION_ENV, ['patient.read']),
       ];
 
-      await expect(createSdxRequest(adminSession, withSdxServices(integration, resourceServers))).resolves.toEqual(
+      await expect(createP2pRequest(adminSession, withP2pServices(integration, resourceServers))).resolves.toEqual(
         expect.objectContaining({ success: true }),
       );
       expect(keycloak.clientScopesCreate).toHaveBeenCalledWith(
@@ -973,11 +973,11 @@ describe('SDX APIs', () => {
     });
 
     it('Initializes object-form scopes by label', async () => {
-      const integration = await buildSdxIntegration('sdx-create-request-object-scopes');
+      const integration = await buildP2pIntegration('p2p-create-request-object-scopes');
 
-      await createSdxRequest(
+      await createP2pRequest(
         adminSession,
-        withSdxServices(integration, [
+        withP2pServices(integration, [
           selectedResourceServer(NON_PRODUCTION_ENV, [] as string[], {
             services: [{ name: 'patient-api', version: 'v1', scopes: [scope('patient.read')] }],
           }),
@@ -989,12 +989,12 @@ describe('SDX APIs', () => {
       );
     });
 
-    it('Initializes raw SDX production scopes in the production Keycloak environment', async () => {
-      const integration = await buildSdxIntegration('sdx-create-request-production-scopes');
+    it('Initializes raw P2P production scopes in the production Keycloak environment', async () => {
+      const integration = await buildP2pIntegration('p2p-create-request-production-scopes');
 
-      await createSdxRequest(
+      await createP2pRequest(
         adminSession,
-        withSdxServices(integration, [
+        withP2pServices(integration, [
           selectedResourceServer(PRODUCTION_ENV, ['payment.read'], {
             id: 'finance-rs',
             services: [{ name: 'payment-api', version: 'v1', scopes: ['payment.read'] }],
@@ -1009,12 +1009,12 @@ describe('SDX APIs', () => {
     });
 
     it('Does not add the scope to the Kong gateway client when it cannot be found', async () => {
-      const integration = await buildSdxIntegration('sdx-create-request-no-kong-client');
+      const integration = await buildP2pIntegration('p2p-create-request-no-kong-client');
       setUpKeycloak({ kongClients: [] });
 
-      await createSdxRequest(
+      await createP2pRequest(
         adminSession,
-        withSdxServices(integration, [selectedResourceServer(NON_PRODUCTION_ENV, ['patient.read'])]),
+        withP2pServices(integration, [selectedResourceServer(NON_PRODUCTION_ENV, ['patient.read'])]),
       );
 
       expect(keycloak.clientScopesCreate).toHaveBeenCalledWith(expect.objectContaining({ name: 'patient.read' }));
@@ -1022,11 +1022,11 @@ describe('SDX APIs', () => {
     });
 
     it('Creates keycloak scopes independently for non-production and production resource servers in one request', async () => {
-      const integration = await buildSdxIntegration('sdx-create-request-multi-env');
+      const integration = await buildP2pIntegration('p2p-create-request-multi-env');
 
-      await createSdxRequest(
+      await createP2pRequest(
         adminSession,
-        withSdxServices(integration, [
+        withP2pServices(integration, [
           selectedResourceServer(NON_PRODUCTION_ENV, ['patient.read']),
           selectedResourceServer(PRODUCTION_ENV, ['payment.read'], {
             id: 'finance-rs',
@@ -1041,11 +1041,11 @@ describe('SDX APIs', () => {
     });
 
     it('Defaults the client id when missing from the request', async () => {
-      const integration = await buildSdxIntegration('sdx-create-request-no-client-id', { clientId: '' });
+      const integration = await buildP2pIntegration('p2p-create-request-no-client-id', { clientId: '' });
 
-      await createSdxRequest(
+      await createP2pRequest(
         adminSession,
-        withSdxServices(integration, [selectedResourceServer(NON_PRODUCTION_ENV, ['patient.read'])]),
+        withP2pServices(integration, [selectedResourceServer(NON_PRODUCTION_ENV, ['patient.read'])]),
       );
 
       const [, options] = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/access-requests'))!;
@@ -1053,25 +1053,25 @@ describe('SDX APIs', () => {
     });
   });
 
-  describe('Processing SDX workflow updates', () => {
+  describe('Processing P2P workflow updates', () => {
     const approvalPayload = (environment: string, scopes: string[]) => ({
       integrationId: 1,
       resourceServers: [selectedResourceServer(environment, scopes)],
     });
 
     it('Rejects a request without an authorization header', async () => {
-      const integration = await buildSdxIntegration('sdx-approval-no-header');
+      const integration = await buildP2pIntegration('p2p-approval-no-header');
 
-      const result = await putSdxAllowedAccess(integration.id, approvalPayload(NON_PRODUCTION_ENV, ['patient.read']));
+      const result = await putP2pAllowedAccess(integration.id, approvalPayload(NON_PRODUCTION_ENV, ['patient.read']));
 
       expect(result.status).toBe(401);
       expect(getAdminClient).not.toHaveBeenCalled();
     });
 
     it('Rejects a request without a bearer token', async () => {
-      const integration = await buildSdxIntegration('sdx-approval-no-token');
+      const integration = await buildP2pIntegration('p2p-approval-no-token');
 
-      const result = await putSdxAllowedAccessWithRawAuthorization(
+      const result = await putP2pAllowedAccessWithRawAuthorization(
         integration.id,
         approvalPayload(NON_PRODUCTION_ENV, ['patient.read']),
         'Bearer',
@@ -1081,9 +1081,9 @@ describe('SDX APIs', () => {
     });
 
     it('Rejects a malformed token', async () => {
-      const integration = await buildSdxIntegration('sdx-approval-malformed-token');
+      const integration = await buildP2pIntegration('p2p-approval-malformed-token');
 
-      const result = await putSdxAllowedAccess(
+      const result = await putP2pAllowedAccess(
         integration.id,
         approvalPayload(NON_PRODUCTION_ENV, ['patient.read']),
         'not-a-jwt',
@@ -1093,9 +1093,9 @@ describe('SDX APIs', () => {
     });
 
     it('Rejects a token signed with an unknown key id', async () => {
-      const integration = await buildSdxIntegration('sdx-approval-unknown-kid');
+      const integration = await buildP2pIntegration('p2p-approval-unknown-kid');
 
-      const result = await putSdxAllowedAccess(
+      const result = await putP2pAllowedAccess(
         integration.id,
         approvalPayload(NON_PRODUCTION_ENV, ['patient.read']),
         signToken({ keyid: 'unknown-kid' }),
@@ -1105,10 +1105,10 @@ describe('SDX APIs', () => {
     });
 
     it('Rejects a token signed by another key', async () => {
-      const integration = await buildSdxIntegration('sdx-approval-wrong-signature');
+      const integration = await buildP2pIntegration('p2p-approval-wrong-signature');
       const otherKeys = generateKeyPairSync('rsa', { modulusLength: 2048 });
 
-      const result = await putSdxAllowedAccess(
+      const result = await putP2pAllowedAccess(
         integration.id,
         approvalPayload(NON_PRODUCTION_ENV, ['patient.read']),
         signToken({ key: otherKeys.privateKey }),
@@ -1118,9 +1118,9 @@ describe('SDX APIs', () => {
     });
 
     it('Rejects a token issued by another issuer', async () => {
-      const integration = await buildSdxIntegration('sdx-approval-wrong-issuer');
+      const integration = await buildP2pIntegration('p2p-approval-wrong-issuer');
 
-      const result = await putSdxAllowedAccess(
+      const result = await putP2pAllowedAccess(
         integration.id,
         approvalPayload(NON_PRODUCTION_ENV, ['patient.read']),
         signToken({ tokenIssuer: 'https://attacker.example.com' }),
@@ -1130,15 +1130,15 @@ describe('SDX APIs', () => {
     });
 
     it('Rejects an expired token', async () => {
-      const integration = await buildSdxIntegration('sdx-approval-expired-token');
-      const expiredToken = jwt.sign({ sub: 'sdx-system' }, signingKeys.privateKey, {
+      const integration = await buildP2pIntegration('p2p-approval-expired-token');
+      const expiredToken = jwt.sign({ sub: 'p2p-system' }, signingKeys.privateKey, {
         algorithm: 'RS256',
         keyid: signingKeyId,
         issuer,
         expiresIn: -10,
       });
 
-      const result = await putSdxAllowedAccess(
+      const result = await putP2pAllowedAccess(
         integration.id,
         approvalPayload(NON_PRODUCTION_ENV, ['patient.read']),
         expiredToken,
@@ -1149,15 +1149,15 @@ describe('SDX APIs', () => {
 
     it('Records the approval event and grants the scopes for a valid token', async () => {
       setUpKeycloak({ existingClientScopes: ['patient.read', 'patient.write'] });
-      const integration = await buildSdxIntegration('sdx-approval-success');
+      const integration = await buildP2pIntegration('p2p-approval-success');
       const payload = approvalPayload(NON_PRODUCTION_ENV, ['patient.read', 'patient.write']);
 
-      const result = await putSdxAllowedAccess(integration.id, payload, signToken());
+      const result = await putP2pAllowedAccess(integration.id, payload, signToken());
       expect(result.status).toBe(200);
       expect(result.body.success).toBe(true);
 
       const event: any = await models.event.findOne({
-        where: { requestId: integration.id, eventCode: 'sdx-access-request-update' },
+        where: { requestId: integration.id, eventCode: 'p2p-access-request-update' },
       });
       expect(event).not.toBeNull();
       expect(event.details.resourceServers[0].services[0].scopes).toEqual(['patient.read', 'patient.write']);
@@ -1171,11 +1171,11 @@ describe('SDX APIs', () => {
     });
 
     it('Records the event before calling keycloak', async () => {
-      const integration = await buildSdxIntegration('sdx-approval-order');
+      const integration = await buildP2pIntegration('p2p-approval-order');
 
-      await putSdxAllowedAccess(integration.id, approvalPayload(NON_PRODUCTION_ENV, ['patient.read']), signToken());
+      await putP2pAllowedAccess(integration.id, approvalPayload(NON_PRODUCTION_ENV, ['patient.read']), signToken());
       const event: any = await models.event.findOne({
-        where: { requestId: integration.id, eventCode: 'sdx-access-request-update' },
+        where: { requestId: integration.id, eventCode: 'p2p-access-request-update' },
       });
       const firstKeycloakCallAt = (keycloak.addOptionalClientScope.mock.invocationCallOrder[0] ?? 0) > 0;
 
@@ -1190,11 +1190,11 @@ describe('SDX APIs', () => {
       );
     });
 
-    it('Grants SDX production scopes in the production environment only', async () => {
+    it('Grants P2P production scopes in the production environment only', async () => {
       setUpKeycloak({ existingClientScopes: ['payment.read'] });
-      const integration = await buildSdxIntegration('sdx-approval-production');
+      const integration = await buildP2pIntegration('p2p-approval-production');
 
-      await putSdxAllowedAccess(integration.id, approvalPayload(PRODUCTION_ENV, ['payment.read']), signToken());
+      await putP2pAllowedAccess(integration.id, approvalPayload(PRODUCTION_ENV, ['payment.read']), signToken());
 
       // Every environment is reconciled, but only prod is granted the scope.
       expect(adminClientEnvironments()).toEqual(['dev', 'prod', 'test']);
@@ -1203,15 +1203,15 @@ describe('SDX APIs', () => {
       ]);
     });
 
-    it('Removes the SDX scopes of an environment the approval no longer covers', async () => {
+    it('Removes the P2P scopes of an environment the approval no longer covers', async () => {
       setUpKeycloak({
         existingClientScopes: ['patient.read', 'payment.read'],
         existingOptionalClientScopes: ['patient.read', 'payment.read'],
       });
-      const integration = await buildSdxIntegration('sdx-approval-dropped-environment');
+      const integration = await buildP2pIntegration('p2p-approval-dropped-environment');
 
-      // The callback carries the full approved access: production only, so dev and test keep no SDX scope.
-      await putSdxAllowedAccess(integration.id, approvalPayload(PRODUCTION_ENV, ['payment.read']), signToken());
+      // The callback carries the full approved access: production only, so dev and test keep no P2P scope.
+      await putP2pAllowedAccess(integration.id, approvalPayload(PRODUCTION_ENV, ['payment.read']), signToken());
 
       expect(keycloak.delOptionalClientScope.mock.calls.map(([args]: any[]) => args.clientScopeId).sort()).toEqual([
         'patient.read',
@@ -1225,11 +1225,11 @@ describe('SDX APIs', () => {
       );
     });
 
-    it('Adds the SDX client as an audience mapper to the existing client scope', async () => {
+    it('Adds the P2P client as an audience mapper to the existing client scope', async () => {
       setUpKeycloak({ existingClientScopes: ['test-client', 'payment.read'] });
-      const integration = await buildSdxIntegration('sdx-approval-audience-mapper');
+      const integration = await buildP2pIntegration('p2p-approval-audience-mapper');
 
-      await putSdxAllowedAccess(integration.id, approvalPayload(PRODUCTION_ENV, ['payment.read']), signToken());
+      await putP2pAllowedAccess(integration.id, approvalPayload(PRODUCTION_ENV, ['payment.read']), signToken());
 
       expect(keycloak.findProtocolMapperByName).toHaveBeenCalledWith({
         realm: 'standard',
@@ -1254,11 +1254,11 @@ describe('SDX APIs', () => {
       );
     });
 
-    it('Does not add the SDX audience mapper when it already exists', async () => {
+    it('Does not add the P2P audience mapper when it already exists', async () => {
       setUpKeycloak({ existingClientScopes: ['test-client', 'payment.read'], existingAudienceMapper: true });
-      const integration = await buildSdxIntegration('sdx-approval-existing-audience-mapper');
+      const integration = await buildP2pIntegration('p2p-approval-existing-audience-mapper');
 
-      await putSdxAllowedAccess(integration.id, approvalPayload(PRODUCTION_ENV, ['payment.read']), signToken());
+      await putP2pAllowedAccess(integration.id, approvalPayload(PRODUCTION_ENV, ['payment.read']), signToken());
 
       expect(keycloak.findProtocolMapperByName).toHaveBeenCalledWith({
         realm: 'standard',
@@ -1268,10 +1268,10 @@ describe('SDX APIs', () => {
       expect(keycloak.addProtocolMapper).not.toHaveBeenCalled();
     });
 
-    it('Fetches the SDX catalog once per approval, however many Keycloak environments it covers', async () => {
-      const integration = await buildSdxIntegration('sdx-approval-catalog-once');
+    it('Fetches the P2P catalog once per approval, however many Keycloak environments it covers', async () => {
+      const integration = await buildP2pIntegration('p2p-approval-catalog-once');
 
-      await putSdxAllowedAccess(
+      await putP2pAllowedAccess(
         integration.id,
         {
           integrationId: 1,
@@ -1283,16 +1283,16 @@ describe('SDX APIs', () => {
         signToken(),
       );
 
-      // dev, test and prod are all managed, but the catalog is one lookup per SDX environment.
+      // dev, test and prod are all managed, but the catalog is one lookup per P2P environment.
       expect(adminClientEnvironments()).toEqual(expect.arrayContaining(['dev', 'prod', 'test']));
-      expect(sdxApiCalls('/resource-servers')).toHaveLength(2);
+      expect(p2pApiCalls('/resource-servers')).toHaveLength(2);
     });
 
     it('Grants non-production scopes in the dev and test environments only', async () => {
       setUpKeycloak({ existingClientScopes: ['patient.read'] });
-      const integration = await buildSdxIntegration('sdx-approval-non-production');
+      const integration = await buildP2pIntegration('p2p-approval-non-production');
 
-      await putSdxAllowedAccess(integration.id, approvalPayload(NON_PRODUCTION_ENV, ['patient.read']), signToken());
+      await putP2pAllowedAccess(integration.id, approvalPayload(NON_PRODUCTION_ENV, ['patient.read']), signToken());
 
       // Every environment is reconciled, but only dev and test are granted the scope.
       expect(adminClientEnvironments()).toEqual(['dev', 'prod', 'test']);
@@ -1303,26 +1303,26 @@ describe('SDX APIs', () => {
     });
 
     it('Does not grant a scope that is already assigned to the client', async () => {
-      const integration = await buildSdxIntegration('sdx-approval-existing-scope');
+      const integration = await buildP2pIntegration('p2p-approval-existing-scope');
       setUpKeycloak({ existingDefaultClientScopes: ['patient.read'] });
 
-      await putSdxAllowedAccess(integration.id, approvalPayload(NON_PRODUCTION_ENV, ['patient.read']), signToken());
+      await putP2pAllowedAccess(integration.id, approvalPayload(NON_PRODUCTION_ENV, ['patient.read']), signToken());
       expect(keycloak.addDefaultClientScope).not.toHaveBeenCalled();
     });
 
     it('Removes a previously granted optional scope that is no longer approved', async () => {
-      setUpSdxApi({ resourceServers: { [NON_PRODUCTION_ENV]: [nonProductionResourceServer] } });
+      setUpP2pApi({ resourceServers: { [NON_PRODUCTION_ENV]: [nonProductionResourceServer] } });
       setUpKeycloak({
         existingClientScopes: ['patient.read', 'patient.write', 'offline_access', 'profile', 'email'],
         existingDefaultClientScopes: ['profile', 'email'],
         existingOptionalClientScopes: ['patient.read', 'patient.write', 'offline_access'],
       });
-      const integration = await buildSdxIntegration('sdx-approval-remove-optional-scope');
+      const integration = await buildP2pIntegration('p2p-approval-remove-optional-scope');
 
-      await putSdxAllowedAccess(integration.id, approvalPayload(NON_PRODUCTION_ENV, ['patient.read']), signToken());
+      await putP2pAllowedAccess(integration.id, approvalPayload(NON_PRODUCTION_ENV, ['patient.read']), signToken());
 
       // patient.write in dev and test, and both in prod, which the approval has no scopes for. The mock gives every
-      // environment the same client scopes. Scopes outside the SDX resource servers are left alone.
+      // environment the same client scopes. Scopes outside the P2P resource servers are left alone.
       expect(keycloak.delOptionalClientScope.mock.calls.map(([args]: any[]) => args.clientScopeId).sort()).toEqual([
         'patient.read',
         'patient.write',
@@ -1335,16 +1335,16 @@ describe('SDX APIs', () => {
       );
     });
 
-    it('Does not remove an SDX scope the client holds as a default scope', async () => {
-      setUpSdxApi({ resourceServers: { [NON_PRODUCTION_ENV]: [nonProductionResourceServer] } });
+    it('Does not remove an P2P scope the client holds as a default scope', async () => {
+      setUpP2pApi({ resourceServers: { [NON_PRODUCTION_ENV]: [nonProductionResourceServer] } });
       setUpKeycloak({
         existingClientScopes: ['patient.read', 'patient.write'],
         existingDefaultClientScopes: ['patient.write'],
         existingOptionalClientScopes: ['patient.read'],
       });
-      const integration = await buildSdxIntegration('sdx-approval-keep-default-scope');
+      const integration = await buildP2pIntegration('p2p-approval-keep-default-scope');
 
-      await putSdxAllowedAccess(integration.id, approvalPayload(NON_PRODUCTION_ENV, ['patient.read']), signToken());
+      await putP2pAllowedAccess(integration.id, approvalPayload(NON_PRODUCTION_ENV, ['patient.read']), signToken());
 
       expect(keycloak.delDefaultClientScope).not.toHaveBeenCalled();
       // Only prod, which the approval has no scopes for, drops the optional scope; the mock gives every environment
@@ -1355,7 +1355,7 @@ describe('SDX APIs', () => {
     });
 
     it('Fails when the integration does not exist', async () => {
-      const result = await putSdxAllowedAccess(
+      const result = await putP2pAllowedAccess(
         999999,
         approvalPayload(NON_PRODUCTION_ENV, ['patient.read']),
         signToken(),
@@ -1365,27 +1365,27 @@ describe('SDX APIs', () => {
       expect(result.body.message).toBe('Integration with ID 999999 not found');
     });
 
-    it('Fails when SDX is not enabled for the integration', async () => {
-      const integration = await buildSdxIntegration('sdx-approval-disabled', { sdxEnabled: false });
+    it('Fails when P2P is not enabled for the integration', async () => {
+      const integration = await buildP2pIntegration('p2p-approval-disabled', { p2pEnabled: false });
 
-      const result = await putSdxAllowedAccess(
+      const result = await putP2pAllowedAccess(
         integration.id,
         approvalPayload(NON_PRODUCTION_ENV, ['patient.read']),
         signToken(),
       );
 
       expect(result.status).toBe(422);
-      expect(result.body.message).toBe(`SDX is not enabled for integration with ID ${integration.id}`);
+      expect(result.body.message).toBe(`P2P is not enabled for integration with ID ${integration.id}`);
       expect(getAdminClient).not.toHaveBeenCalled();
       expect(
-        await models.event.findOne({ where: { requestId: integration.id, eventCode: 'sdx-access-request-update' } }),
+        await models.event.findOne({ where: { requestId: integration.id, eventCode: 'p2p-access-request-update' } }),
       ).toBeNull();
     });
 
     it('Fails when the integration is not applied yet', async () => {
-      const integration = await buildSdxIntegration('sdx-approval-not-applied', { status: 'submitted' });
+      const integration = await buildP2pIntegration('p2p-approval-not-applied', { status: 'submitted' });
 
-      const result = await putSdxAllowedAccess(
+      const result = await putP2pAllowedAccess(
         integration.id,
         approvalPayload(NON_PRODUCTION_ENV, ['patient.read']),
         signToken(),
@@ -1395,15 +1395,15 @@ describe('SDX APIs', () => {
       expect(result.body.message).toBe(`Integration with ID ${integration.id} is not in applied state`);
       expect(getAdminClient).not.toHaveBeenCalled();
       expect(
-        await models.event.findOne({ where: { requestId: integration.id, eventCode: 'sdx-access-request-update' } }),
+        await models.event.findOne({ where: { requestId: integration.id, eventCode: 'p2p-access-request-update' } }),
       ).toBeNull();
     });
 
     it('Does not fail when the keycloak client cannot be found in one of the environments', async () => {
-      const integration = await buildSdxIntegration('sdx-approval-missing-client');
+      const integration = await buildP2pIntegration('p2p-approval-missing-client');
       setUpKeycloak({ clients: [] });
 
-      const result = await putSdxAllowedAccess(
+      const result = await putP2pAllowedAccess(
         integration.id,
         approvalPayload(PRODUCTION_ENV, ['payment.read']),
         signToken(),
@@ -1425,22 +1425,22 @@ describe('SDX APIs', () => {
         ['a null resourceServers', { integrationId: 1, resourceServers: null }],
         ['a resourceServers object', { integrationId: 1, resourceServers: {} }],
       ])('Does not read %s as a revocation', async (_, body) => {
-        const integration = await buildSdxIntegration(`sdx-callback-malformed-${Object.keys(body).length}`);
+        const integration = await buildP2pIntegration(`p2p-callback-malformed-${Object.keys(body).length}`);
 
-        const result = await putSdxAllowedAccess(integration.id, body as any, signToken());
+        const result = await putP2pAllowedAccess(integration.id, body as any, signToken());
 
         expect(result.status).toBe(400);
-        expect(result.body.message).toBe('Invalid SDX callback: resourceServers must be an array');
+        expect(result.body.message).toBe('Invalid P2P callback: resourceServers must be an array');
         expect(getAdminClient).not.toHaveBeenCalled();
         expect(
-          await models.event.findOne({ where: { requestId: integration.id, eventCode: 'sdx-access-request-update' } }),
+          await models.event.findOne({ where: { requestId: integration.id, eventCode: 'p2p-access-request-update' } }),
         ).toBeNull();
       });
 
       it('Refuses malformed services and scopes, naming each field', async () => {
-        const integration = await buildSdxIntegration('sdx-callback-malformed-fields');
+        const integration = await buildP2pIntegration('p2p-callback-malformed-fields');
 
-        const result = await putSdxAllowedAccess(
+        const result = await putP2pAllowedAccess(
           integration.id,
           {
             integrationId: 1,
@@ -1455,40 +1455,40 @@ describe('SDX APIs', () => {
 
         expect(result.status).toBe(400);
         expect(result.body.message).toBe(
-          'Invalid SDX callback: resourceServers[0], resourceServers[1].services, resourceServers[2].services[0].scopes',
+          'Invalid P2P callback: resourceServers[0], resourceServers[1].services, resourceServers[2].services[0].scopes',
         );
         expect(getAdminClient).not.toHaveBeenCalled();
       });
 
       it.each([
         ['an unknown environment', 'staging'],
-        ["the other deployment's production environment", SDX_ENVIRONMENTS['production']['production']],
+        ["the other deployment's production environment", P2P_ENVIRONMENTS['production']['production']],
         ['no environment', undefined],
       ])('Refuses a resource server with %s instead of guessing', async (_, environment) => {
-        const integration = await buildSdxIntegration(`sdx-callback-environment-${String(environment)}`);
+        const integration = await buildP2pIntegration(`p2p-callback-environment-${String(environment)}`);
 
-        const result = await putSdxAllowedAccess(
+        const result = await putP2pAllowedAccess(
           integration.id,
           { integrationId: 1, resourceServers: [selectedResourceServer(environment as any, ['payment.read'])] },
           signToken(),
         );
 
         expect(result.status).toBe(400);
-        expect(result.body.message).toBe('Invalid SDX callback: resourceServers[0].environment');
+        expect(result.body.message).toBe('Invalid P2P callback: resourceServers[0].environment');
         expect(getAdminClient).not.toHaveBeenCalled();
       });
 
       it('Accepts an environment in another case', async () => {
-        const integration = await buildSdxIntegration('sdx-callback-environment-case');
+        const integration = await buildP2pIntegration('p2p-callback-environment-case');
 
-        const result = await putSdxAllowedAccess(
+        const result = await putP2pAllowedAccess(
           integration.id,
           approvalPayload(PRODUCTION_ENV.toUpperCase(), ['payment.read']),
           signToken(),
         );
 
         expect(result.status).toBe(200);
-        // Granted in prod only; dev and test hold no SDX scope.
+        // Granted in prod only; dev and test hold no P2P scope.
         expect(keycloak.delOptionalClientScope.mock.calls.map(([args]: any[]) => args.clientScopeId).sort()).toEqual([
           'patient.read',
           'patient.read',
@@ -1512,16 +1512,16 @@ describe('SDX APIs', () => {
       });
 
       it.each([
-        ['with SDX on', {}],
-        ['after SDX was turned off', { sdxEnabled: false }],
-        ['while the change is still being applied', { sdxEnabled: false, status: 'submitted' }],
-      ])('Removes every SDX scope from the client in all environments %s', async (_, attributes) => {
-        const integration = await buildSdxIntegration(`sdx-revocation-${Object.keys(attributes).length}`, attributes);
+        ['with P2P on', {}],
+        ['after P2P was turned off', { p2pEnabled: false }],
+        ['while the change is still being applied', { p2pEnabled: false, status: 'submitted' }],
+      ])('Removes every P2P scope from the client in all environments %s', async (_, attributes) => {
+        const integration = await buildP2pIntegration(`p2p-revocation-${Object.keys(attributes).length}`, attributes);
 
-        const result = await putSdxAllowedAccess(integration.id, revocation, signToken());
+        const result = await putP2pAllowedAccess(integration.id, revocation, signToken());
 
         expect(result.status).toBe(200);
-        // patient.read in dev and test, payment.read in prod; scopes outside the SDX catalog are left alone.
+        // patient.read in dev and test, payment.read in prod; scopes outside the P2P catalog are left alone.
         expect(removedScopes()).toEqual([
           'patient.read',
           'patient.read',
@@ -1535,15 +1535,15 @@ describe('SDX APIs', () => {
           expect.objectContaining({ id: 'kc-client-uuid' }),
         );
         const events = await models.event.findAll({
-          where: { requestId: integration.id, eventCode: 'sdx-access-request-update' },
+          where: { requestId: integration.id, eventCode: 'p2p-access-request-update' },
         });
         expect(events.map((event: any) => event.outcome).sort()).toEqual(['requested', 'success']);
       });
 
       it('Treats resource servers without any scope as a revocation', async () => {
-        const integration = await buildSdxIntegration('sdx-revocation-no-scopes', { sdxEnabled: false });
+        const integration = await buildP2pIntegration('p2p-revocation-no-scopes', { p2pEnabled: false });
 
-        const result = await putSdxAllowedAccess(
+        const result = await putP2pAllowedAccess(
           integration.id,
           { integrationId: 1, resourceServers: [selectedResourceServer(NON_PRODUCTION_ENV, [])] } as any,
           signToken(),
@@ -1554,28 +1554,28 @@ describe('SDX APIs', () => {
       });
 
       it('Succeeds without touching Keycloak for a deleted integration', async () => {
-        const integration = await buildSdxIntegration('sdx-revocation-deleted', { archived: true });
+        const integration = await buildP2pIntegration('p2p-revocation-deleted', { archived: true });
 
-        const result = await putSdxAllowedAccess(integration.id, revocation, signToken());
+        const result = await putP2pAllowedAccess(integration.id, revocation, signToken());
 
         expect(result.status).toBe(200);
         expect(getAdminClient).not.toHaveBeenCalled();
         expect(
-          await models.event.findOne({ where: { requestId: integration.id, eventCode: 'sdx-access-request-update' } }),
+          await models.event.findOne({ where: { requestId: integration.id, eventCode: 'p2p-access-request-update' } }),
         ).toBeNull();
       });
 
       it('Still fails for an integration that never existed', async () => {
-        const result = await putSdxAllowedAccess(999999, revocation, signToken());
+        const result = await putP2pAllowedAccess(999999, revocation, signToken());
 
         expect(result.status).toBe(422);
         expect(result.body.message).toBe('Integration with ID 999999 not found');
       });
 
       it('Does not grant scopes to a deleted integration', async () => {
-        const integration = await buildSdxIntegration('sdx-approval-deleted', { archived: true });
+        const integration = await buildP2pIntegration('p2p-approval-deleted', { archived: true });
 
-        const result = await putSdxAllowedAccess(
+        const result = await putP2pAllowedAccess(
           integration.id,
           approvalPayload(NON_PRODUCTION_ENV, ['patient.read']),
           signToken(),
@@ -1588,10 +1588,10 @@ describe('SDX APIs', () => {
 
     it('Skips malformed resource servers without services while processing approvals', async () => {
       setUpKeycloak({ existingClientScopes: ['patient.read'] });
-      const integration = await buildSdxIntegration('sdx-approval-malformed-resource-server');
+      const integration = await buildP2pIntegration('p2p-approval-malformed-resource-server');
 
       await expect(
-        processSdxWorkflowUpdates(integration.id, {
+        processP2pWorkflowUpdates(integration.id, {
           integrationId: integration.id,
           resourceServers: [
             { id: 'broken-rs', environment: NON_PRODUCTION_ENV, services: undefined } as any,
@@ -1608,16 +1608,16 @@ describe('SDX APIs', () => {
     });
 
     it('Does not skip keycloak environments that are not enabled for the integration', async () => {
-      const integration = await buildSdxIntegration('sdx-approval-limited-environments', { environments: ['test'] });
+      const integration = await buildP2pIntegration('p2p-approval-limited-environments', { environments: ['test'] });
 
-      await putSdxAllowedAccess(integration.id, approvalPayload(NON_PRODUCTION_ENV, ['patient.read']), signToken());
+      await putP2pAllowedAccess(integration.id, approvalPayload(NON_PRODUCTION_ENV, ['patient.read']), signToken());
 
       // Every Keycloak environment is reconciled, whatever environments the integration has.
       expect(adminClientEnvironments()).toEqual(['dev', 'prod', 'test']);
     });
   });
 
-  describe('Revoking SDX access', () => {
+  describe('Revoking P2P access', () => {
     const approvedAccess = (environment = NON_PRODUCTION_ENV) => ({
       [`${environment}:approved`]: [selectedResourceServer(environment, ['patient.read'])],
     });
@@ -1629,27 +1629,27 @@ describe('SDX APIs', () => {
         .filter(([url, options]) => String(url).endsWith('/access-requests') && options?.method === 'POST')
         .map(([, options]) => JSON.parse(options.body));
     const revokeEvents = (requestId: number) =>
-      models.event.findAll({ where: { requestId, eventCode: 'sdx-access-revoke' } });
-    const revokeSdxAccess = (
+      models.event.findAll({ where: { requestId, eventCode: 'p2p-access-revoke' } });
+    const revokeP2pAccess = (
       session: Session,
       integration: Integration,
-      reason: Parameters<typeof sdxServices.revokeSdxAccess>[2],
+      reason: Parameters<typeof p2pController.revokeP2pAccess>[2],
     ) =>
       withActor(userActor(session.idir_userid!, 'Test User'), () =>
-        sdxServices.revokeSdxAccess(session, integration, reason),
+        p2pController.revokeP2pAccess(session, integration, reason),
       );
 
-    it('Sends SDX an access request without resource servers and records it', async () => {
-      const integration = await buildSdxIntegration('sdx-revoke-sends-empty');
-      setUpSdxApi({ allowedServices: { ...approvedAccess(), ...pendingAccess() } });
+    it('Sends P2P an access request without resource servers and records it', async () => {
+      const integration = await buildP2pIntegration('p2p-revoke-sends-empty');
+      setUpP2pApi({ allowedServices: { ...approvedAccess(), ...pendingAccess() } });
 
-      const result = await revokeSdxAccess(adminSession, integration as Integration, 'integration-deleted');
+      const result = await revokeP2pAccess(adminSession, integration as Integration, 'integration-deleted');
 
       expect(result).toEqual({ revoked: true });
       expect(revokeRequests()).toEqual([
         expect.objectContaining({ integrationId: integration.id, clientId: 'test-client', resourceServers: [] }),
       ]);
-      const stored: any = await models.SdxRequest.findOne({ where: { request_id: integration.id } });
+      const stored: any = await models.P2pRequest.findOne({ where: { request_id: integration.id } });
       expect(stored.submission_id).toBe(SUBMISSION_ID);
       expect(stored.access_request.resourceServers).toEqual([]);
       const events = await revokeEvents(integration.id);
@@ -1661,33 +1661,33 @@ describe('SDX APIs', () => {
       ['approved', approvedAccess()],
       ['pending', pendingAccess()],
     ])('Revokes when the integration only has %s access', async (_, allowedServices) => {
-      const integration = await buildSdxIntegration(`sdx-revoke-only-${_}`);
-      setUpSdxApi({ allowedServices });
+      const integration = await buildP2pIntegration(`p2p-revoke-only-${_}`);
+      setUpP2pApi({ allowedServices });
 
-      await revokeSdxAccess(adminSession, integration as Integration, 'sdx-disabled');
+      await revokeP2pAccess(adminSession, integration as Integration, 'p2p-disabled');
 
       expect(revokeRequests()).toHaveLength(1);
     });
 
     it('Sends nothing when the integration has no approved or pending access', async () => {
-      const integration = await buildSdxIntegration('sdx-revoke-nothing');
-      setUpSdxApi();
+      const integration = await buildP2pIntegration('p2p-revoke-nothing');
+      setUpP2pApi();
 
-      const result = await revokeSdxAccess(adminSession, integration as Integration, 'sdx-disabled');
+      const result = await revokeP2pAccess(adminSession, integration as Integration, 'p2p-disabled');
 
       expect(result).toEqual({ revoked: false });
       expect(revokeRequests()).toHaveLength(0);
       expect(await revokeEvents(integration.id)).toHaveLength(0);
     });
 
-    it.each<[Parameters<typeof sdxServices.revokeSdxAccess>[2]]>([['sdx-disabled'], ['integration-deleted']])(
-      'Keeps the scopes in Keycloak until SDX confirms the revocation (%s)',
+    it.each<[Parameters<typeof p2pController.revokeP2pAccess>[2]]>([['p2p-disabled'], ['integration-deleted']])(
+      'Keeps the scopes in Keycloak until P2P confirms the revocation (%s)',
       async (reason) => {
-        const integration = await buildSdxIntegration(`sdx-revoke-keycloak-${reason}`);
-        setUpSdxApi({ allowedServices: { ...approvedAccess(), ...pendingAccess() } });
+        const integration = await buildP2pIntegration(`p2p-revoke-keycloak-${reason}`);
+        setUpP2pApi({ allowedServices: { ...approvedAccess(), ...pendingAccess() } });
         setUpKeycloak({ existingOptionalClientScopes: ['patient.read', 'offline_access'] });
 
-        await revokeSdxAccess(adminSession, integration as Integration, reason);
+        await revokeP2pAccess(adminSession, integration as Integration, reason);
 
         expect(revokeRequests()).toHaveLength(1);
         expect(keycloak.delOptionalClientScope).not.toHaveBeenCalled();
@@ -1695,81 +1695,81 @@ describe('SDX APIs', () => {
       },
     );
 
-    it('Reports an SDX outage and records nothing', async () => {
-      const integration = await buildSdxIntegration('sdx-revoke-outage');
-      setUpSdxApi({
+    it('Reports an P2P outage and records nothing', async () => {
+      const integration = await buildP2pIntegration('p2p-revoke-outage');
+      setUpP2pApi({
         allowedServices: approvedAccess(),
         respond: (url) => (url.endsWith('/access-requests') ? statusResponse(503) : undefined),
       });
 
-      await expect(revokeSdxAccess(adminSession, integration as Integration, 'sdx-disabled')).rejects.toMatchObject({
+      await expect(revokeP2pAccess(adminSession, integration as Integration, 'p2p-disabled')).rejects.toMatchObject({
         status: 422,
-        message: SDX_UNAVAILABLE_MESSAGE,
+        message: P2P_UNAVAILABLE_MESSAGE,
       });
-      expect(await models.SdxRequest.findOne({ where: { request_id: integration.id } })).toBeNull();
+      expect(await models.P2pRequest.findOne({ where: { request_id: integration.id } })).toBeNull();
       expect(keycloak.delOptionalClientScope).not.toHaveBeenCalled();
     });
 
     it('Fails without sending anything when the current access cannot be read', async () => {
-      const integration = await buildSdxIntegration('sdx-revoke-access-unreadable');
-      setUpSdxApi({ respond: (url) => (url.includes('/allowed-services') ? statusResponse(400) : undefined) });
+      const integration = await buildP2pIntegration('p2p-revoke-access-unreadable');
+      setUpP2pApi({ respond: (url) => (url.includes('/allowed-services') ? statusResponse(400) : undefined) });
 
-      await expect(revokeSdxAccess(adminSession, integration as Integration, 'sdx-disabled')).rejects.toThrow(
-        'Failed to revoke the SDX access of this integration',
+      await expect(revokeP2pAccess(adminSession, integration as Integration, 'p2p-disabled')).rejects.toThrow(
+        'Failed to revoke the P2P access of this integration',
       );
       expect(revokeRequests()).toHaveLength(0);
     });
 
     describe('Through the integration API', () => {
-      it('Revokes the SDX access when SDX is turned off on an applied integration', async () => {
-        const integration = await buildSdxIntegration('sdx-revoke-api-disable');
-        setUpSdxApi({ allowedServices: approvedAccess() });
+      it('Revokes the P2P access when P2P is turned off on an applied integration', async () => {
+        const integration = await buildP2pIntegration('p2p-revoke-api-disable');
+        setUpP2pApi({ allowedServices: approvedAccess() });
 
-        await updateIntegration({ ...integration, sdxEnabled: false, sdxServices: undefined } as any, true);
+        await updateIntegration({ ...integration, p2pEnabled: false, p2pServices: undefined } as any, true);
 
         expect(revokeRequests()).toEqual([expect.objectContaining({ resourceServers: [] })]);
         expect(await revokeEvents(integration.id)).toHaveLength(2);
       });
 
       it.each(['applyFailed', 'planFailed', 'prFailed'])(
-        'Revokes the SDX access when SDX is turned off on an integration in %s',
+        'Revokes the P2P access when P2P is turned off on an integration in %s',
         async (status) => {
-          const integration = await buildSdxIntegration(`sdx-revoke-api-disable-${status}`, { status });
-          setUpSdxApi({ allowedServices: pendingAccess() });
+          const integration = await buildP2pIntegration(`p2p-revoke-api-disable-${status}`, { status });
+          setUpP2pApi({ allowedServices: pendingAccess() });
 
-          await updateIntegration({ ...integration, sdxEnabled: false, sdxServices: undefined } as any, true);
+          await updateIntegration({ ...integration, p2pEnabled: false, p2pServices: undefined } as any, true);
 
           expect(revokeRequests()).toEqual([expect.objectContaining({ resourceServers: [] })]);
         },
       );
 
-      it('Does not contact SDX when a draft is submitted with SDX turned off', async () => {
-        const integration = await buildSdxIntegration('sdx-revoke-api-draft', { status: 'draft' });
-        setUpSdxApi({ allowedServices: approvedAccess() });
+      it('Does not contact P2P when a draft is submitted with P2P turned off', async () => {
+        const integration = await buildP2pIntegration('p2p-revoke-api-draft', { status: 'draft' });
+        setUpP2pApi({ allowedServices: approvedAccess() });
 
-        await updateIntegration({ ...integration, sdxEnabled: false, sdxServices: undefined } as any, true);
+        await updateIntegration({ ...integration, p2pEnabled: false, p2pServices: undefined } as any, true);
 
-        expect(sdxApiCalls('/allowed-services')).toHaveLength(0);
+        expect(p2pApiCalls('/allowed-services')).toHaveLength(0);
         expect(revokeRequests()).toHaveLength(0);
       });
 
-      it('Revokes the SDX access when an integration whose last apply failed is deleted', async () => {
-        const integration = await buildSdxIntegration('sdx-revoke-api-delete-apply-failed', {
+      it('Revokes the P2P access when an integration whose last apply failed is deleted', async () => {
+        const integration = await buildP2pIntegration('p2p-revoke-api-delete-apply-failed', {
           status: 'applyFailed',
         });
-        setUpSdxApi({ allowedServices: pendingAccess() });
+        setUpP2pApi({ allowedServices: pendingAccess() });
 
         await deleteIntegration(integration.id);
 
         expect(revokeRequests()).toEqual([expect.objectContaining({ resourceServers: [] })]);
       });
 
-      it('Does not revoke when an applied integration is submitted with SDX still on', async () => {
-        const integration = await buildSdxIntegration('sdx-revoke-api-still-on');
-        setUpSdxApi({ allowedServices: approvedAccess() });
+      it('Does not revoke when an applied integration is submitted with P2P still on', async () => {
+        const integration = await buildP2pIntegration('p2p-revoke-api-still-on');
+        setUpP2pApi({ allowedServices: approvedAccess() });
 
         await updateIntegration(
-          withSdxServices(integration, [selectedResourceServer(NON_PRODUCTION_ENV, ['patient.read'])]) as any,
+          withP2pServices(integration, [selectedResourceServer(NON_PRODUCTION_ENV, ['patient.read'])]) as any,
           true,
         );
 
@@ -1777,24 +1777,24 @@ describe('SDX APIs', () => {
         expect(await revokeEvents(integration.id)).toHaveLength(0);
       });
 
-      it('Keeps SDX on and the integration unchanged when the revoke fails', async () => {
-        const integration = await buildSdxIntegration('sdx-revoke-api-disable-fails');
-        setUpSdxApi({
+      it('Keeps P2P on and the integration unchanged when the revoke fails', async () => {
+        const integration = await buildP2pIntegration('p2p-revoke-api-disable-fails');
+        setUpP2pApi({
           allowedServices: approvedAccess(),
           respond: (url) => (url.endsWith('/access-requests') ? statusResponse(503) : undefined),
         });
 
-        const result = await updateIntegration({ ...integration, sdxEnabled: false } as any, true);
+        const result = await updateIntegration({ ...integration, p2pEnabled: false } as any, true);
 
         expect(result.status).toBe(422);
-        expect(result.body.message).toBe(SDX_UNAVAILABLE_MESSAGE);
+        expect(result.body.message).toBe(P2P_UNAVAILABLE_MESSAGE);
         const stored: any = await models.request.findOne({ where: { id: integration.id }, raw: true });
-        expect(stored.sdxEnabled).toBe(true);
+        expect(stored.p2pEnabled).toBe(true);
       });
 
-      it('Revokes the SDX access when an applied integration with SDX is deleted', async () => {
-        const integration = await buildSdxIntegration('sdx-revoke-api-delete');
-        setUpSdxApi({ allowedServices: approvedAccess(PRODUCTION_ENV) });
+      it('Revokes the P2P access when an applied integration with P2P is deleted', async () => {
+        const integration = await buildP2pIntegration('p2p-revoke-api-delete');
+        setUpP2pApi({ allowedServices: approvedAccess(PRODUCTION_ENV) });
 
         await deleteIntegration(integration.id);
 
@@ -1804,8 +1804,8 @@ describe('SDX APIs', () => {
       });
 
       it('Does not delete the integration when the revoke fails', async () => {
-        const integration = await buildSdxIntegration('sdx-revoke-api-delete-fails');
-        setUpSdxApi({
+        const integration = await buildP2pIntegration('p2p-revoke-api-delete-fails');
+        setUpP2pApi({
           allowedServices: approvedAccess(),
           respond: (url) => (url.endsWith('/access-requests') ? statusResponse(503) : undefined),
         });
@@ -1818,30 +1818,30 @@ describe('SDX APIs', () => {
         expect(stored.status).toBe('applied');
       });
 
-      it('Does not contact SDX when deleting an integration without SDX', async () => {
-        const integration = await buildSdxIntegration('sdx-revoke-api-delete-no-sdx', { sdxEnabled: false });
+      it('Does not contact P2P when deleting an integration without P2P', async () => {
+        const integration = await buildP2pIntegration('p2p-revoke-api-delete-no-p2p', { p2pEnabled: false });
 
         await deleteIntegration(integration.id);
 
-        expect(sdxApiCalls('/allowed-services')).toHaveLength(0);
+        expect(p2pApiCalls('/allowed-services')).toHaveLength(0);
         expect(revokeRequests()).toHaveLength(0);
       });
     });
   });
 
-  describe('getSdxSubsystemStatus', () => {
-    it('Returns the subsystem status payload from the SDX API', async () => {
-      setUpSdxApi({ subsystemStatus: 'registered' });
+  describe('getP2pSubsystemStatus', () => {
+    it('Returns the subsystem status payload from the P2P API', async () => {
+      setUpP2pApi({ subsystemStatus: 'registered' });
 
-      const result = await getSdxSubsystemStatus(123);
+      const result = await getP2pSubsystemStatus(123);
 
       expect(result).toEqual({ status: 'registered' });
     });
 
-    it('Throws when the SDX API responds with an error', async () => {
-      setUpSdxApi({ failOn: (url) => /\/integrations\/\d+$/.test(url) });
+    it('Throws when the P2P API responds with an error', async () => {
+      setUpP2pApi({ failOn: (url) => /\/integrations\/\d+$/.test(url) });
 
-      await expect(getSdxSubsystemStatus(123)).rejects.toThrow('Failed to fetch SDX status');
+      await expect(getP2pSubsystemStatus(123)).rejects.toThrow('Failed to fetch P2P status');
     });
   });
 });

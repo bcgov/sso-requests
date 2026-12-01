@@ -19,7 +19,7 @@ import { SystemUnavailableMessage } from '@app/page-partials/my-dashboard/Messag
 import { TopAlert, withTopAlert } from '@app/layout/TopAlert';
 import { throttledIdirSearch } from '@app/utils/users';
 import DeleteModal from '@app/components/DeleteModal';
-import { deleteIntegrationMessage } from '@app/components/SdxRevokeAccessModal';
+import { deleteIntegrationMessage } from '@app/components/P2pRevokeAccessModal';
 import { appPermissions, hasAppPermission } from '@app/utils/authorize';
 import TableNew from '@app/components/TableNew';
 import ActionButton from '@app/components/ActionButton';

@@ -46,9 +46,9 @@ export type AuditDetailsMap = {
   'role-bulk-update': { add: string[]; remove: string[] };
   'role-replicate': { roleName: string; sourceIdp: string; targetIdp: string };
 
-  'sdx-request-create': { services: unknown };
-  'sdx-access-request-update': { status?: string; resourceServers?: unknown[] };
-  'sdx-access-revoke': { reason: 'sdx-disabled' | 'integration-deleted'; approved: unknown[]; pending: unknown[] };
+  'p2p-request-create': { services: unknown };
+  'p2p-access-request-update': { status?: string; resourceServers?: unknown[] };
+  'p2p-access-revoke': { reason: 'p2p-disabled' | 'integration-deleted'; approved: unknown[]; pending: unknown[] };
 
   'team-create': { name: string };
   'team-update': { before?: Record<string, unknown>; after?: Record<string, unknown> };

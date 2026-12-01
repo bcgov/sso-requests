@@ -1,9 +1,9 @@
 import { DataTypes } from 'sequelize';
 
-export const name = '2026.08.07T14.00.00.create-sdx-requests-table';
+export const name = '2026.08.07T14.00.00.create-p2p-requests-table';
 
 export const up = async ({ context: sequelize }) => {
-  await sequelize.getQueryInterface().createTable('sdx_requests', {
+  await sequelize.getQueryInterface().createTable('p2p_requests', {
     id: {
       type: DataTypes.INTEGER,
       primaryKey: true,
@@ -45,7 +45,7 @@ export const up = async ({ context: sequelize }) => {
 };
 
 export const down = async ({ context: sequelize }) => {
-  await sequelize.getQueryInterface().dropTable('sdx_requests');
+  await sequelize.getQueryInterface().dropTable('p2p_requests');
 };
 
 export default { name, up, down };

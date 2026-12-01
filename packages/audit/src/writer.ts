@@ -145,7 +145,7 @@ export const createAuditWriter = <Tx>({
     } as AuditOperation);
 
   /**
-   * An operation against an outside system (Keycloak, SDX):
+   * An operation against an outside system (Keycloak, P2P):
    *   1. `requested` is stored first, strictly — if it can't be, `call` never runs;
    *   2. `call` runs outside any transaction;
    *   3. on success, `onSuccess` mirror writes and the `success` row commit together;

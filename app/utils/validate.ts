@@ -174,12 +174,12 @@ export const customValidate = (formData: any, errors: any, uiSchema: any, fields
         errors['bcscAttributes']?.addError('Please select at least one attribute');
       }
     },
-    sdxServices: () => {
+    p2pServices: () => {
       if (
-        formData['sdxEnabled'] &&
-        (!formData['sdxServices'] || (formData['sdxServices'] && formData['sdxServices'].resourceServers?.length === 0))
+        formData['p2pEnabled'] &&
+        (!formData['p2pServices'] || (formData['p2pServices'] && formData['p2pServices'].resourceServers?.length === 0))
       ) {
-        errors['sdxServices']?.addError('Please select at least one scope');
+        errors['p2pServices']?.addError('Please select at least one scope');
       }
     },
     description: () => {
