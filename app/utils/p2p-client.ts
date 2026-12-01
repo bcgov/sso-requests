@@ -2,9 +2,9 @@ import { randomInt } from 'node:crypto';
 import createHttpError, { HttpError } from 'http-errors';
 import { logger } from '@app/utils/logger';
 
-const log = logger.child({ module: 'sdx-client' });
+const log = logger.child({ module: 'p2p-client' });
 
-export const SDX_UNAVAILABLE_MESSAGE = 'SDX is temporarily unavailable. Please try again in a few minutes.';
+export const P2P_UNAVAILABLE_MESSAGE = 'P2P is temporarily unavailable. Please try again in a few minutes.';
 
 const envNumber = (name: string, fallback: number) => {
   const value = Number(process.env[name]);
@@ -15,39 +15,39 @@ const envNumber = (name: string, fallback: number) => {
 
 // Read per call so a deployment can tune them without a rebuild.
 const retryConfig = () => ({
-  maxRetries: envNumber('SDX_MAX_RETRIES', 5),
-  baseDelayMs: envNumber('SDX_RETRY_BASE_DELAY_MS', 500),
-  maxDelayMs: envNumber('SDX_RETRY_MAX_DELAY_MS', 5_000),
-  attemptTimeoutMs: envNumber('SDX_ATTEMPT_TIMEOUT_MS', 10_000),
-  // Every SDX call runs inside a user's HTTP request, so the whole call, retries included, is bounded. A submit
-  // makes up to four SDX calls in a row, and together they must finish well within the 180s route timeout.
-  deadlineMs: envNumber('SDX_DEADLINE_MS', 20_000),
+  maxRetries: envNumber('P2P_MAX_RETRIES', 5),
+  baseDelayMs: envNumber('P2P_RETRY_BASE_DELAY_MS', 500),
+  maxDelayMs: envNumber('P2P_RETRY_MAX_DELAY_MS', 5_000),
+  attemptTimeoutMs: envNumber('P2P_ATTEMPT_TIMEOUT_MS', 10_000),
+  // Every P2P call runs inside a user's HTTP request, so the whole call, retries included, is bounded. A submit
+  // makes up to four P2P calls in a row, and together they must finish well within the 180s route timeout.
+  deadlineMs: envNumber('P2P_DEADLINE_MS', 20_000),
 });
 
 // Only an outage is retried: these statuses, a network error or a timeout. Every other status, any 4xx or a
 // 500, fails at once, since sending it again would fail the same way.
 const OUTAGE_STATUSES = new Set([502, 503, 504]);
 
-/** The fields of an SDX `application/problem+json` error body worth logging. `requestId` traces it in SDX's logs. */
-type SdxProblem = { title?: string; detail?: string; code?: string; requestId?: string };
+/** The fields of an P2P `application/problem+json` error body worth logging. `requestId` traces it in P2P's logs. */
+type P2pProblem = { title?: string; detail?: string; code?: string; requestId?: string };
 
 /** A non-2xx response. Named `responseStatus` so it is never mistaken for this app's own HTTP status. */
-class SdxResponseError extends Error {
+class P2pResponseError extends Error {
   constructor(
     readonly responseStatus: number,
     readonly retryAfterMs: number | undefined,
     phase: string,
-    readonly problem?: SdxProblem,
+    readonly problem?: P2pProblem,
   ) {
-    super(`SDX ${phase} responded with ${responseStatus}`);
-    this.name = 'SdxResponseError';
+    super(`P2P ${phase} responded with ${responseStatus}`);
+    this.name = 'P2pResponseError';
   }
 }
 
 const PROBLEM_FIELD_MAX_LENGTH = 500;
 
-/** Reads the problem body SDX sends with an error. Anything unreadable is dropped: it is only ever logged. */
-const readProblem = async (response: Response): Promise<SdxProblem | undefined> => {
+/** Reads the problem body P2P sends with an error. Anything unreadable is dropped: it is only ever logged. */
+const readProblem = async (response: Response): Promise<P2pProblem | undefined> => {
   if (!response.headers.get('content-type')?.includes('json')) {
     await response.body?.cancel();
     return undefined;
@@ -67,8 +67,8 @@ const readProblem = async (response: Response): Promise<SdxProblem | undefined> 
   }
 };
 
-export const isSdxUnavailableError = (err: unknown): err is HttpError =>
-  createHttpError.isHttpError(err) && err.message === SDX_UNAVAILABLE_MESSAGE;
+export const isP2pUnavailableError = (err: unknown): err is HttpError =>
+  createHttpError.isHttpError(err) && err.message === P2P_UNAVAILABLE_MESSAGE;
 
 const parseRetryAfterMs = (header: string | null): number | undefined => {
   if (!header) return undefined;
@@ -86,7 +86,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * The code of a failed connection. Only undici's `fetch failed` counts: `fetch` throws other TypeErrors too, such as
- * for an invalid URL when `SDX_API` is not set, and those are misconfigurations, not outages.
+ * for an invalid URL when `P2P_API` is not set, and those are misconfigurations, not outages.
  */
 const networkErrorCode = (err: unknown): string | undefined => {
   if (!(err instanceof TypeError) || err.message !== 'fetch failed') return undefined;
@@ -97,7 +97,7 @@ const networkErrorCode = (err: unknown): string | undefined => {
 type Failure = { outage: boolean; retryAfterMs?: number; detail: Record<string, unknown> };
 
 const classify = (err: unknown): Failure => {
-  if (err instanceof SdxResponseError) {
+  if (err instanceof P2pResponseError) {
     return {
       outage: OUTAGE_STATUSES.has(err.responseStatus),
       retryAfterMs: err.retryAfterMs,
@@ -112,7 +112,7 @@ const classify = (err: unknown): Failure => {
   return { outage: false, detail: { err } };
 };
 
-// The token is shared by every SDX call in this process. It is refreshed this long before it expires, so a
+// The token is shared by every P2P call in this process. It is refreshed this long before it expires, so a
 // call never starts with a token that expires on the way.
 const TOKEN_EXPIRY_BUFFER_MS = 30_000;
 
@@ -121,31 +121,31 @@ let cachedToken: CachedToken | undefined;
 let tokenRequest: { key: string; promise: Promise<string> } | undefined;
 
 // A token belongs to one token endpoint and client, so a change to either never reuses it.
-const tokenCacheKey = () => `${process.env.SDX_TOKEN_URL || ''}|${process.env.SDX_CLIENT_ID || ''}`;
+const tokenCacheKey = () => `${process.env.P2P_TOKEN_URL || ''}|${process.env.P2P_CLIENT_ID || ''}`;
 
 /** Drops the cached token. Exported for tests. */
-export const clearSdxTokenCache = () => {
+export const clearP2pTokenCache = () => {
   cachedToken = undefined;
   tokenRequest = undefined;
 };
 
 const fetchToken = async (signal: AbortSignal): Promise<{ value: string; expiresInMs?: number }> => {
-  const response = await fetch(process.env.SDX_TOKEN_URL || '', {
+  const response = await fetch(process.env.P2P_TOKEN_URL || '', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
       grant_type: 'client_credentials',
-      client_id: process.env.SDX_CLIENT_ID || '',
-      client_secret: process.env.SDX_CLIENT_SECRET || '',
+      client_id: process.env.P2P_CLIENT_ID || '',
+      client_secret: process.env.P2P_CLIENT_SECRET || '',
     }),
     signal,
   });
   if (!response.ok) {
     await response.body?.cancel();
-    throw new SdxResponseError(response.status, parseRetryAfterMs(response.headers.get('retry-after')), 'token');
+    throw new P2pResponseError(response.status, parseRetryAfterMs(response.headers.get('retry-after')), 'token');
   }
   const data = await response.json();
-  if (!data?.access_token) throw new Error('SDX token response has no access_token');
+  if (!data?.access_token) throw new Error('P2P token response has no access_token');
   const expiresIn = Number(data.expires_in);
   return { value: data.access_token, expiresInMs: Number.isFinite(expiresIn) ? expiresIn * 1000 : undefined };
 };
@@ -178,7 +178,7 @@ const invalidateToken = (token: string) => {
   if (cachedToken?.value === token) cachedToken = undefined;
 };
 
-export type SdxRequestOptions = {
+export type P2pRequestOptions = {
   method?: 'GET' | 'POST';
   body?: unknown;
   /** Names the call in logs. */
@@ -186,28 +186,28 @@ export type SdxRequestOptions = {
 };
 
 /**
- * Calls the SDX API, retrying an outage (a 502, 503 or 504 response, a network error or a timeout) up to
- * `SDX_MAX_RETRIES` times within `SDX_DEADLINE_MS`. Any other failure, including every 4xx, fails at once. A 401
+ * Calls the P2P API, retrying an outage (a 502, 503 or 504 response, a network error or a timeout) up to
+ * `P2P_MAX_RETRIES` times within `P2P_DEADLINE_MS`. Any other failure, including every 4xx, fails at once. A 401
  * drops the cached token, so the next call fetches a fresh one.
  *
- * A 2xx response is final: SDX has acted on the request, so it is never sent again, even if its body can't be read.
+ * A 2xx response is final: P2P has acted on the request, so it is never sent again, even if its body can't be read.
  *
- * When the retries run out on an outage, throws a 422 carrying `SDX_UNAVAILABLE_MESSAGE`; any other failure is
+ * When the retries run out on an outage, throws a 422 carrying `P2P_UNAVAILABLE_MESSAGE`; any other failure is
  * rethrown as is.
  */
-export const sdxRequest = async <T>(
+export const p2pRequest = async <T>(
   path: string,
-  { method = 'GET', body, operation }: SdxRequestOptions,
+  { method = 'GET', body, operation }: P2pRequestOptions,
 ): Promise<T> => {
   const response = await sendWithRetries(path, { method, body, operation });
   return (await response.json()) as T;
 };
 
-/** Sends the request until SDX answers with a 2xx, and returns that response unread. */
-const sendWithRetries = async (path: string, { method = 'GET', body, operation }: SdxRequestOptions) => {
+/** Sends the request until P2P answers with a 2xx, and returns that response unread. */
+const sendWithRetries = async (path: string, { method = 'GET', body, operation }: P2pRequestOptions) => {
   const config = retryConfig();
   const deadline = Date.now() + config.deadlineMs;
-  const url = `${process.env.SDX_API || ''}${path}`;
+  const url = `${process.env.P2P_API || ''}${path}`;
 
   for (let retry = 0; ; retry += 1) {
     const signal = AbortSignal.timeout(Math.max(1, Math.min(config.attemptTimeoutMs, deadline - Date.now())));
@@ -226,7 +226,7 @@ const sendWithRetries = async (path: string, { method = 'GET', body, operation }
       });
       if (!response.ok) {
         if (response.status === 401) invalidateToken(token);
-        throw new SdxResponseError(
+        throw new P2pResponseError(
           response.status,
           parseRetryAfterMs(response.headers.get('retry-after')),
           'API',
@@ -240,12 +240,12 @@ const sendWithRetries = async (path: string, { method = 'GET', body, operation }
       const context = { operation, method, attempt: retry + 1, ...failure.detail };
 
       if (!failure.outage || retry >= config.maxRetries || Date.now() + delayMs >= deadline) {
-        log.error(context, 'SDX call failed');
-        if (failure.outage) throw new createHttpError.UnprocessableEntity(SDX_UNAVAILABLE_MESSAGE);
+        log.error(context, 'P2P call failed');
+        if (failure.outage) throw new createHttpError.UnprocessableEntity(P2P_UNAVAILABLE_MESSAGE);
         throw err;
       }
 
-      log.warn({ ...context, delayMs }, 'SDX call failed, retrying');
+      log.warn({ ...context, delayMs }, 'P2P call failed, retrying');
       void sleep(delayMs);
     }
   }

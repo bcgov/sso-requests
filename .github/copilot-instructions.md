@@ -237,7 +237,7 @@ The `events` table is the permanent audit record, written by the app and the API
 When adding a new resource, route or change to existing data, record it with the pattern that matches what the change touches:
 
 - **Database only:** `audit.createEvent({ action, outcome: 'success', ... }, transaction)` in the **same transaction** as the change, so neither commits without the other. `createEvent` is strict and rethrows on failure.
-- **Outside system (Keycloak, SDX, …):** `audit.runAuditedOperation(operation, call, { onSuccess })`. `requested` is stored before `call` runs; database rows that mirror the outside system are written in `onSuccess(transaction)`, never before the call succeeds.
+- **Outside system (Keycloak, P2P, …):** `audit.runAuditedOperation(operation, call, { onSuccess })`. `requested` is stored before `call` runs; database rows that mirror the outside system are written in `onSuccess(transaction)`, never before the call succeeds.
 - **Several outside changes in one request:** `audit.runAuditedBatch(parent, items)`, one child operation per change under a parent action (e.g. `role-bulk-update`, `role-bulk-create`).
 - **Workflow-backed changes (integrations, API accounts):** the controller writes `requested` alongside the enqueue; the engine writes the outcome (`./app/workflow/audit.ts`). Don't write outcomes from the controller.
 - **Best effort:** `audit.tryCreateEvent` only for an outcome after an outside call that already happened (e.g. a failed email). Never for the change itself.
@@ -255,7 +255,7 @@ Conventions:
 
 Flag in review any change that:
 
-- Adds or modifies a write path (database row, Keycloak, SDX) without an audit event, or without a coverage manifest entry for a new route.
+- Adds or modifies a write path (database row, Keycloak, P2P) without an audit event, or without a coverage manifest entry for a new route.
 - Writes an event outside the change's transaction, or writes mirror rows before the outside call succeeds.
 - Writes an event before validation, so a rejected request leaves an audit row.
 - Uses `tryCreateEvent` for the change itself, or `models.event.create` / legacy `eventCode` values.

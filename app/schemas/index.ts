@@ -3,7 +3,7 @@ import getRequesterInfoSchema from '@app/schemas/requester-info';
 import termsAndConditionsSchema from '@app/schemas/terms-and-conditions';
 import getProvidersGoldSchema from '@app/schemas/providers-gold';
 import getEnvironmentGoldSchemas from '@app/schemas/environment-gold';
-import getSdxServicesSchema from '@app/schemas/sdx-services';
+import getP2pServicesSchema from '@app/schemas/p2p-services';
 import getReviewSubmitSchema from '@app/schemas/review-submit';
 import { LoggedInUser, Team } from '@app/interfaces/team';
 import { Integration, BcgovUnit, Division } from '@app/interfaces/Request';
@@ -56,8 +56,8 @@ export const getSchemas = ({
       ...environmentSchemas,
     );
 
-    if (formData.devIdps?.includes('bcservicescard') && formData.sdxEnabled) {
-      schemas.push(getSdxServicesSchema());
+    if (formData.devIdps?.includes('bcservicescard') && formData.p2pEnabled) {
+      schemas.push(getP2pServicesSchema());
     }
 
     if (!isApplied) schemas.push(termsAndConditionsSchema);

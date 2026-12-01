@@ -52,9 +52,9 @@ const SYSTEM_FIELDS = new Set([
   'permissions',
 ]);
 
-// Not a column, but the SDX request pipeline reads it off the payload, so it
+// Not a column, but the P2P request pipeline reads it off the payload, so it
 // is the one non-attribute an actor may set. Plain write.
-const ACTOR_EXTRAS = new Set(['sdxServices']);
+const ACTOR_EXTRAS = new Set(['p2pServices']);
 
 const LIFESPAN_FIELDS = [
   ...oidcDurationAdditionalFields, // AccessTokenLifespan, Session*, OfflineSession*

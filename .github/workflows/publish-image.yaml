@@ -119,8 +119,8 @@ jobs:
           BCSC_INITIAL_ACCESS_TOKEN_TEST: ${{ secrets.BCSC_INITIAL_ACCESS_TOKEN_SIT }}
           BCSC_INITIAL_ACCESS_TOKEN_PROD: ${{ secrets.BCSC_INITIAL_ACCESS_TOKEN_SIT }}
           REDIS_HOST: ${{ secrets.DEV_REDIS_HOST }}
-          SDX_CLIENT_ID: ${{ secrets.DEV_SDX_CLIENT_ID }}
-          SDX_CLIENT_SECRET: ${{ secrets.DEV_SDX_CLIENT_SECRET }}
+          P2P_CLIENT_ID: ${{ secrets.DEV_SDX_CLIENT_ID }}
+          P2P_CLIENT_SECRET: ${{ secrets.DEV_SDX_CLIENT_SECRET }}
           RAG_CLIENT_ID: ${{ secrets.DEV_RAG_CLIENT_ID }}
           RAG_CLIENT_SECRET: ${{ secrets.DEV_RAG_CLIENT_SECRET }}
           MS_GRAPH_API_CLIENT_ID: ${{ secrets.DEV_MS_GRAPH_API_CLIENT_ID }}
@@ -135,7 +135,7 @@ jobs:
           NEXT_PUBLIC_SSO_CONFIGURATION_ENDPOINT=https://dev.loginproxy.gov.bc.ca/auth/realms/standard/.well-known/openid-configuration
           NEXT_PUBLIC_SSO_IDP_HINT=azureidir
           NEXT_PUBLIC_APP_URL=https://sso-requests-sandbox.apps.gold.devops.gov.bc.ca
-          NEXT_PUBLIC_INCLUDE_SDX_SERVICES=true
+          NEXT_PUBLIC_INCLUDE_P2P_SERVICES=true
           NEXT_PUBLIC_INCLUDE_BCGOVIDIR=true
 
           API_AUTH_SECRET=$API_AUTH_SECRET
@@ -157,8 +157,8 @@ jobs:
           BCSC_INITIAL_ACCESS_TOKEN_PROD=$BCSC_INITIAL_ACCESS_TOKEN_PROD
           REDIS_HOST=$REDIS_HOST
           GRAFANA_API_URL=https://sso-grafana-sandbox.apps.gold.devops.gov.bc.ca/api
-          SDX_CLIENT_ID=$SDX_CLIENT_ID
-          SDX_CLIENT_SECRET=$SDX_CLIENT_SECRET
+          P2P_CLIENT_ID=$P2P_CLIENT_ID
+          P2P_CLIENT_SECRET=$P2P_CLIENT_SECRET
           RAG_CLIENT_ID=$RAG_CLIENT_ID
           RAG_CLIENT_SECRET=$RAG_CLIENT_SECRET
 
@@ -187,8 +187,8 @@ jobs:
           BCSC_INITIAL_ACCESS_TOKEN_TEST: ${{ secrets.BCSC_INITIAL_ACCESS_TOKEN_TEST }}
           BCSC_INITIAL_ACCESS_TOKEN_PROD: ${{ secrets.BCSC_INITIAL_ACCESS_TOKEN_TEST }}
           REDIS_HOST: ${{ secrets.TEST_REDIS_HOST }}
-          SDX_CLIENT_ID: ${{ secrets.TEST_SDX_CLIENT_ID }}
-          SDX_CLIENT_SECRET: ${{ secrets.TEST_SDX_CLIENT_SECRET }}
+          P2P_CLIENT_ID: ${{ secrets.TEST_SDX_CLIENT_ID }}
+          P2P_CLIENT_SECRET: ${{ secrets.TEST_SDX_CLIENT_SECRET }}
           RAG_CLIENT_ID: ${{ secrets.TEST_RAG_CLIENT_ID }}
           RAG_CLIENT_SECRET: ${{ secrets.TEST_RAG_CLIENT_SECRET }}
           MS_GRAPH_API_CLIENT_ID: ${{ secrets.DEV_MS_GRAPH_API_CLIENT_ID }}
@@ -202,7 +202,7 @@ jobs:
           NEXT_PUBLIC_SSO_REDIRECT_URI=https://sso-requests-test.apps.gold.devops.gov.bc.ca
           NEXT_PUBLIC_SSO_CONFIGURATION_ENDPOINT=https://test.loginproxy.gov.bc.ca/auth/realms/standard/.well-known/openid-configuration
           NEXT_PUBLIC_APP_URL=https://sso-requests-test.apps.gold.devops.gov.bc.ca
-          NEXT_PUBLIC_INCLUDE_SDX_SERVICES=false
+          NEXT_PUBLIC_INCLUDE_P2P_SERVICES=false
           NEXT_PUBLIC_INCLUDE_BCGOVIDIR=false
 
           API_AUTH_SECRET=$API_AUTH_SECRET
@@ -225,8 +225,8 @@ jobs:
           BCSC_INITIAL_ACCESS_TOKEN_PROD=$BCSC_INITIAL_ACCESS_TOKEN_PROD
           REDIS_HOST=$REDIS_HOST
           GRAFANA_API_URL=https://sso-grafana-sandbox.apps.gold.devops.gov.bc.ca/api
-          SDX_CLIENT_ID=$SDX_CLIENT_ID
-          SDX_CLIENT_SECRET=$SDX_CLIENT_SECRET
+          P2P_CLIENT_ID=$P2P_CLIENT_ID
+          P2P_CLIENT_SECRET=$P2P_CLIENT_SECRET
           RAG_CLIENT_ID=$RAG_CLIENT_ID
           RAG_CLIENT_SECRET=$RAG_CLIENT_SECRET
 
@@ -254,8 +254,8 @@ jobs:
           BCSC_INITIAL_ACCESS_TOKEN_TEST: ${{ secrets.BCSC_INITIAL_ACCESS_TOKEN_TEST }}
           BCSC_INITIAL_ACCESS_TOKEN_PROD: ${{ secrets.BCSC_INITIAL_ACCESS_TOKEN_PROD }}
           REDIS_HOST: ${{ secrets.PROD_REDIS_HOST }}
-          SDX_CLIENT_ID: ${{ secrets.PROD_SDX_CLIENT_ID }}
-          SDX_CLIENT_SECRET: ${{ secrets.PROD_SDX_CLIENT_SECRET }}
+          P2P_CLIENT_ID: ${{ secrets.PROD_SDX_CLIENT_ID }}
+          P2P_CLIENT_SECRET: ${{ secrets.PROD_SDX_CLIENT_SECRET }}
           RAG_CLIENT_ID: ${{ secrets.PROD_RAG_CLIENT_ID }}
           RAG_CLIENT_SECRET: ${{ secrets.PROD_RAG_CLIENT_SECRET }}
           MS_GRAPH_API_CLIENT_ID: ${{ secrets.PROD_MS_GRAPH_API_CLIENT_ID }}
@@ -270,7 +270,7 @@ jobs:
           NEXT_PUBLIC_SSO_REDIRECT_URI=https://sso-requests.apps.gold.devops.gov.bc.ca
           NEXT_PUBLIC_SSO_CONFIGURATION_ENDPOINT=https://loginproxy.gov.bc.ca/auth/realms/standard/.well-known/openid-configuration
           NEXT_PUBLIC_APP_URL=https://sso-requests.apps.gold.devops.gov.bc.ca
-          NEXT_PUBLIC_INCLUDE_SDX_SERVICES=false
+          NEXT_PUBLIC_INCLUDE_P2P_SERVICES=false
           NEXT_PUBLIC_INCLUDE_BCGOVIDIR=false
 
           API_AUTH_SECRET=$API_AUTH_SECRET
@@ -292,8 +292,8 @@ jobs:
           BCSC_INITIAL_ACCESS_TOKEN_PROD=$BCSC_INITIAL_ACCESS_TOKEN_PROD
           REDIS_HOST=$REDIS_HOST
           GRAFANA_API_URL=https://sso-grafana.apps.gold.devops.gov.bc.ca/api
-          SDX_CLIENT_ID=$SDX_CLIENT_ID
-          SDX_CLIENT_SECRET=$SDX_CLIENT_SECRET
+          P2P_CLIENT_ID=$P2P_CLIENT_ID
+          P2P_CLIENT_SECRET=$P2P_CLIENT_SECRET
           RAG_CLIENT_ID=$RAG_CLIENT_ID
           RAG_CLIENT_SECRET=$RAG_CLIENT_SECRET
 
@@ -354,7 +354,7 @@ jobs:
             NEXT_PUBLIC_INCLUDE_OTP=${{ env.NEXT_PUBLIC_INCLUDE_OTP }}
             NEXT_PUBLIC_APP_ENV=${{ env.NEXT_PUBLIC_APP_ENV }}
             NEXT_PUBLIC_SSO_IDP_HINT=${{ env.NEXT_PUBLIC_SSO_IDP_HINT }}
-            NEXT_PUBLIC_INCLUDE_SDX_SERVICES=${{ env.NEXT_PUBLIC_INCLUDE_SDX_SERVICES }}
+            NEXT_PUBLIC_INCLUDE_P2P_SERVICES=${{ env.NEXT_PUBLIC_INCLUDE_P2P_SERVICES }}
             NEXT_PUBLIC_INCLUDE_BCGOVIDIR=${{ env.NEXT_PUBLIC_INCLUDE_BCGOVIDIR }}
             NEXT_PUBLIC_INCLUDE_AZUREIDIR=${{ env.NEXT_PUBLIC_INCLUDE_AZUREIDIR }}
           context: .
@@ -478,8 +478,8 @@ jobs:
           --set api.route.apiVanityCaCertificate="$API_CA_CERTIFICATE" \
           --set api.route.apiVanityKey="$API_KEY" \
           --set backup-storage.env.WEBHOOK_URL.value="$RC_SSO_OPS_WEBHOOK" \
-          --set envVars.sdxClientId="$SDX_CLIENT_ID" \
-          --set envVars.sdxClientSecret="$SDX_CLIENT_SECRET" \
+          --set envVars.p2pClientId="$P2P_CLIENT_ID" \
+          --set envVars.p2pClientSecret="$P2P_CLIENT_SECRET" \
           --set envVars.ragClientId="$RAG_CLIENT_ID" \
           --set envVars.ragClientSecret="$RAG_CLIENT_SECRET" \
           --timeout 15m

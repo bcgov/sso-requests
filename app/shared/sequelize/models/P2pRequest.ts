@@ -1,6 +1,6 @@
 const init = (sequelize: any, DataTypes: any) => {
-  const SdxRequest = sequelize.define(
-    'SdxRequest',
+  const P2pRequest = sequelize.define(
+    'P2pRequest',
     {
       id: {
         type: DataTypes.INTEGER,
@@ -31,12 +31,12 @@ const init = (sequelize: any, DataTypes: any) => {
       },
     },
     {
-      tableName: 'sdx_requests',
+      tableName: 'p2p_requests',
       underscored: true,
     },
   );
 
-  return SdxRequest;
+  return P2pRequest;
 };
 
 export default init;

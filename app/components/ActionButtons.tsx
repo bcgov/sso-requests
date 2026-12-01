@@ -8,7 +8,7 @@ import { PRIMARY_RED } from 'styles/theme';
 import { noop } from 'lodash';
 import { canDeleteIntegration, canEditIntegration } from '@app/helpers/permissions';
 import DeleteModal from './DeleteModal';
-import { deleteIntegrationMessage } from '@app/components/SdxRevokeAccessModal';
+import { deleteIntegrationMessage } from '@app/components/P2pRevokeAccessModal';
 import ActionButton from './ActionButton';
 
 export const ActionButtonContainer = styled.div`
