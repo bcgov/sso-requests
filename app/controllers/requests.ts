@@ -58,7 +58,8 @@ import {
   validateIdirEmail,
   deleteServicePrincipal,
   deleteAppRegistration,
-  updateEntraIntegration,
+  getServicePrincipal,
+  getAppRegistrationByAppId,
 } from '@app/utils/graph-api';
 import {
   BCSCClientParameters,
@@ -592,12 +593,15 @@ export const updateRequest = async (
     let changes = null;
 
     if (submit) {
+      const requiresBcgovidirLookup = usesBcgovIdir(current) || originalData.devIdps?.includes(KC_ENTRA_IDP_REALM);
+      const bcgovUnits = requiresBcgovidirLookup ? await listBcgovUnits() : [];
+      const divisions = requiresBcgovidirLookup ? await listDivisions() : [];
       const validationErrors = await validateRequest(
         mergedData,
         originalData,
         validTeams,
-        usesBcgovIdir(current) ? await listBcgovUnits() : [],
-        usesBcgovIdir(current) ? await listDivisions() : [],
+        bcgovUnits,
+        divisions,
         isMerged,
       );
       if (!isEmpty(validationErrors)) {
@@ -671,7 +675,20 @@ export const updateRequest = async (
       current.requester = getRequester(session, access);
 
       finalData = getCurrentValue();
-      changes = getDifferences(finalData, originalData);
+      changes = getDifferences(finalData, originalData, {
+        divisionId: {
+          fieldName: 'division',
+          values: Object.fromEntries(
+            divisions.map((division: { id: number; name: string }) => [String(division.id), division.name]),
+          ),
+        },
+        bcgovUnitId: {
+          fieldName: 'bcgovUnit',
+          values: Object.fromEntries(
+            bcgovUnits.map((unit: { id: number; name: string }) => [String(unit.id), unit.name]),
+          ),
+        },
+      });
 
       if (isMerged && removingBcscIdp && hasProd) {
         await sendTemplate(EMAILS.DISABLE_BCSC_IDP, { code: EMAILS.DISABLE_BCSC_IDP, integration: finalData });
@@ -1222,7 +1239,11 @@ export const getListOfDescrepencies = async () => {
   }
 };
 
-export const createEntraIntegration = async (environment: string, request: IntegrationData) => {
+export const createEntraIntegration = async (
+  environment: string,
+  request: IntegrationData,
+  existingClientId: string = '',
+) => {
   try {
     // Resolved by priority rather than by name, because key rotation creates suffixed providers.
     let kcCert = await getActivePS256KeyCert(environment, KC_ENTRA_IDP_REALM, KC_PS256_KEY_PROVIDER_ID);
@@ -1242,16 +1263,6 @@ export const createEntraIntegration = async (environment: string, request: Integ
 
     let entraClient = await getCurrentEntraClient();
 
-    let application: {
-      appId: string;
-      secret?: KeyCredential | null;
-      servicePrincipalId: string;
-    } = {
-      appId: '',
-      servicePrincipalId: '',
-      secret: undefined,
-    };
-
     if (!request.bcgovUnitId || !request.divisionId) {
       throw new Error('BC Government Unit and division are required to create an Entra integration');
     }
@@ -1270,65 +1281,93 @@ export const createEntraIntegration = async (environment: string, request: Integ
       camelCase(request.projectName),
     )}-${request.id}-${upperFirst(environment)}`;
 
+    const application = await setupEntraIntegration(
+      (entraClient && entraClient?.appId) || '',
+      appName,
+      environment,
+      request,
+      kcCert,
+      bcgovUnit.name,
+      division.name,
+    );
+
     if (!entraClient) {
-      application = await setupEntraIntegration(appName, environment, request, kcCert, bcgovUnit.name, division.name);
-      if (application) {
-        entraClient = await saveEntraClient({
-          appName,
-          appId: application.appId,
-          keyThumbprint: application?.secret?.customKeyIdentifier || null,
-          servicePrincipalId: application.servicePrincipalId,
-          environment,
-          requestId: request.id!,
-        });
-      }
-    } else {
-      await updateEntraIntegration(
-        entraClient?.appId as string,
-        entraClient?.servicePrincipalId as string,
+      entraClient = await saveEntraClient({
         appName,
-        request,
+        appId: application.appId,
+        keyThumbprint: application?.secret?.customKeyIdentifier || null,
+        servicePrincipalId: application.servicePrincipalId,
         environment,
-        bcgovUnit.name,
-        division.name,
-      );
+        requestId: request.id!,
+      });
+    } else if (
+      entraClient.appName !== appName ||
+      entraClient.appId !== application.appId ||
+      entraClient.servicePrincipalId !== application.servicePrincipalId ||
+      entraClient.keyThumbprint !== (application.secret?.customKeyIdentifier || null)
+    ) {
+      await entraClient.update({
+        appName,
+        appId: application.appId,
+        keyThumbprint: application.secret?.customKeyIdentifier || null,
+        servicePrincipalId: application.servicePrincipalId,
+      });
     }
 
     const idpCreated = await getIdp(environment, request.clientId!, KC_ENTRA_IDP_REALM);
+    const idpRepresentation = {
+      alias: request.clientId as string,
+      displayName: request.projectName as string,
+      enabled: true,
+      storeToken: false,
+      providerId: 'oidc',
+      realm: KC_ENTRA_IDP_REALM,
+      firstBrokerLoginFlowAlias: 'first broker login - multiple federated links',
+      postBrokerLoginFlowAlias: '',
+      config: {
+        clientId: entraClient?.appId,
+        authorizationUrl: `${msGraphApiAuthority}/authorize`,
+        tokenUrl: `${msGraphApiAuthority}/token`,
+        logoutUrl: `${msGraphApiAuthority}/logout`,
+        userInfoUrl: 'https://graph.microsoft.com/oidc/userinfo',
+        jwksUrl: `${process.env.MS_GRAPH_API_AUTHORITY}/discovery/v2.0/keys`,
+        syncMode: 'IMPORT',
+        disableUserInfo: true,
+        validateSignature: true,
+        useJwksUrl: true,
+        defaultScope: 'openid profile email',
+        clientAuthMethod: 'private_key_jwt',
+        jwtX509HeadersEnabled: true,
+        clientAssertionSigningAlg: 'PS256',
+        clientAssertionAudience: `${msGraphApiAuthority}/token`,
+      },
+    };
 
     if (!idpCreated) {
-      entraClient = await getCurrentEntraClient();
-
-      await createIdp(
+      await createIdp(idpRepresentation, environment);
+    } else if (
+      idpCreated.displayName !== idpRepresentation.displayName ||
+      Object.entries(idpRepresentation.config).some(([key, value]) => idpCreated.config?.[key] !== String(value))
+    ) {
+      await updateIdp(
         {
-          alias: request.clientId as string,
-          displayName: request.projectName as string,
-          enabled: true,
-          storeToken: false,
-          providerId: 'oidc',
-          realm: KC_ENTRA_IDP_REALM,
-          firstBrokerLoginFlowAlias: 'first broker login - multiple federated links',
-          postBrokerLoginFlowAlias: '',
+          ...idpCreated,
+          ...idpRepresentation,
           config: {
-            clientId: entraClient.appId,
-            authorizationUrl: `${msGraphApiAuthority}/authorize`,
-            tokenUrl: `${msGraphApiAuthority}/token`,
-            logoutUrl: `${msGraphApiAuthority}/logout`,
-            userInfoUrl: 'https://graph.microsoft.com/oidc/userinfo',
-            jwksUrl: `${process.env.MS_GRAPH_API_AUTHORITY}/discovery/v2.0/keys`,
-            syncMode: 'IMPORT',
-            disableUserInfo: true,
-            validateSignature: true,
-            useJwksUrl: true,
-            defaultScope: 'openid profile email',
-            clientAuthMethod: 'private_key_jwt',
-            jwtX509HeadersEnabled: true,
-            clientAssertionSigningAlg: 'PS256',
-            clientAssertionAudience: `${msGraphApiAuthority}/token`,
+            ...idpCreated.config,
+            ...idpRepresentation.config,
           },
         },
         environment,
+        KC_ENTRA_IDP_REALM,
       );
+    }
+
+    if (existingClientId && existingClientId !== request.clientId) {
+      const previousIdp = await getIdp(environment, existingClientId, KC_ENTRA_IDP_REALM);
+      if (previousIdp) {
+        await deleteIdp({ environment, idpAlias: existingClientId, realmName: KC_ENTRA_IDP_REALM });
+      }
     }
 
     const idpMappers = await getIdpMappers({
@@ -1367,8 +1406,14 @@ export const deleteEntraIntegration = async (environment: string, request: Integ
   try {
     const entraClient = (await getEntraClientByRequestId({ integrationId: request?.id!, environment }))?.[0] || null;
     if (!entraClient) return;
-    await deleteServicePrincipal(entraClient?.servicePrincipalId);
-    await deleteAppRegistration(entraClient?.appId);
+    const servicePrincipal = await getServicePrincipal(entraClient?.appId);
+    if (servicePrincipal) {
+      await deleteServicePrincipal(entraClient?.servicePrincipalId);
+    }
+    const appReg = await getAppRegistrationByAppId(entraClient?.appId);
+    if (appReg) {
+      await deleteAppRegistration(entraClient?.appId);
+    }
     const idp = await getIdp(environment, request.clientId!, KC_ENTRA_IDP_REALM);
     if (idp) {
       await deleteIdp({ environment, idpAlias: request.clientId!, realmName: KC_ENTRA_IDP_REALM });

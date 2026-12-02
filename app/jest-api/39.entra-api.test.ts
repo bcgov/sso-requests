@@ -29,7 +29,8 @@ jest.mock('@azure/msal-node', () => ({
 }));
 jest.mock('@app/utils/graph-api', () => ({
   setupEntraIntegration: jest.fn(),
-  updateEntraIntegration: jest.fn(),
+  getServicePrincipal: jest.fn(),
+  getAppRegistrationByAppId: jest.fn(),
   deleteServicePrincipal: jest.fn(),
   deleteAppRegistration: jest.fn(),
   validateIdirEmail: jest.fn(),
@@ -40,6 +41,7 @@ jest.mock('@app/keycloak/idp', () => ({
   deleteIdp: jest.fn(),
   getIdp: jest.fn(),
   getIdpMappers: jest.fn(),
+  updateIdp: jest.fn(),
 }));
 jest.mock('@app/keycloak/keys', () => ({
   createPS256Key: jest.fn(),
@@ -72,6 +74,7 @@ jest.unmock('@app/queries/division');
 process.env.ENTRA_CUSTOM_CLAIM_MAPPING_POLICY_ID = 'claim-mapping-policy-id';
 process.env.ENTRA_SYNCED_IDIR_USERS_GROUP_ID = 'synced-idir-users-group-id';
 process.env.ENTRA_DEFAULT_APP_ROLE_ID = 'default-app-role-id';
+process.env.KEYCLOAK_V2_DEV_URL = 'https://dev.loginproxy.gov.bc.ca';
 
 const requests = jest.requireActual('@app/controllers/requests') as typeof import('@app/controllers/requests');
 const actualGraphApi = jest.requireActual('@app/utils/graph-api') as typeof import('@app/utils/graph-api');
@@ -283,6 +286,8 @@ beforeEach(() => {
     servicePrincipalId: entraApp.servicePrincipalId,
     secret: { customKeyIdentifier: entraApp.keyThumbprint },
   });
+  graphApi.getServicePrincipal.mockResolvedValue({ id: entraApp.servicePrincipalId } as never);
+  graphApi.getAppRegistrationByAppId.mockResolvedValue({ id: entraApp.appObjectId } as never);
 });
 
 /*
@@ -334,6 +339,7 @@ describe('createEntraIntegration', () => {
       await requests.createEntraIntegration('dev', integration);
 
       expect(graphApi.setupEntraIntegration).toHaveBeenCalledWith(
+        '',
         appNameFor(integration.id!),
         'dev',
         integration,
@@ -373,6 +379,7 @@ describe('createEntraIntegration', () => {
       await requests.createEntraIntegration('dev', request);
 
       expect(graphApi.setupEntraIntegration).toHaveBeenCalledWith(
+        '',
         appNameFor(request.id!, { unit: health, division: dataDivision }),
         'dev',
         request,
@@ -435,13 +442,12 @@ describe('createEntraIntegration', () => {
 
       await requests.createEntraIntegration('dev', request);
 
-      expect(graphApi.setupEntraIntegration).not.toHaveBeenCalled();
-      expect(graphApi.updateEntraIntegration).toHaveBeenCalledWith(
+      expect(graphApi.setupEntraIntegration).toHaveBeenCalledWith(
         entraApp.appId,
-        entraApp.servicePrincipalId,
         appNameFor(request.id!),
-        expect.objectContaining({ id: request.id }),
         'dev',
+        expect.objectContaining({ id: request.id }),
+        expect.anything(),
         citizensServices.name,
         technologyDivision.name,
       );
@@ -457,14 +463,13 @@ describe('createEntraIntegration', () => {
 
         await requests.createEntraIntegration('dev', request);
 
-        expect(graphApi.setupEntraIntegration).not.toHaveBeenCalled();
-        expect(graphApi.updateEntraIntegration).toHaveBeenCalledTimes(1);
-        expect(graphApi.updateEntraIntegration).toHaveBeenCalledWith(
+        expect(graphApi.setupEntraIntegration).toHaveBeenCalledTimes(1);
+        expect(graphApi.setupEntraIntegration).toHaveBeenCalledWith(
           entraApp.appId,
-          entraApp.servicePrincipalId,
           appNameFor(request.id!, { unit, division, project }),
-          expect.objectContaining(changes()),
           'dev',
+          expect.objectContaining(changes()),
+          expect.anything(),
           unit.name,
           division.name,
         );
@@ -529,7 +534,7 @@ describe('keycloakClient Entra orchestration', () => {
 
     await expect(keycloakClient('dev', integration)).resolves.toBe(true);
 
-    expect(keycloakRequests.createEntraIntegration).toHaveBeenCalledWith('dev', integration);
+    expect(keycloakRequests.createEntraIntegration).toHaveBeenCalledWith('dev', integration, '');
     expect(kcAdminClient.clients.create).toHaveBeenCalled();
   });
 
@@ -567,12 +572,35 @@ describe('Microsoft Graph API', () => {
     // already in place, so each test only varies the service principal, app role assignment and scope grants it
     // cares about.
     const mockExistingApp = ({
-      servicePrincipals = [{ id: entraApp.servicePrincipalId, appId: entraApp.appId }],
+      servicePrincipals = [
+        {
+          id: entraApp.servicePrincipalId,
+          appId: entraApp.appId,
+          displayName: appNameFor(integration.id!),
+          notes: getApplicationNotes({
+            environment: 'dev',
+            requester: integration.requester || '',
+            bcgovUnitName: citizensServices.name,
+            divisionName: technologyDivision.name,
+            description: integration.description || '<no description provided>',
+          }),
+          homepage: integration.devHomePageUri,
+        },
+      ],
       appRoleAssignments = [] as unknown[],
       grantError = undefined as unknown,
-      grantedScopes = [{ id: 'grant-id', scope: requiredScopes }] as unknown[],
+      grantedScopes = [
+        {
+          id: 'grant-id',
+          scope: requiredScopes,
+          clientId: entraApp.servicePrincipalId,
+          resourceId: graphServicePrincipal.id,
+          consentType: 'AllPrincipals',
+        },
+      ] as unknown[],
       graphServicePrincipals = [graphServicePrincipal] as unknown[],
       scopeGrantError = undefined as unknown,
+      keyCredentials = [{ customKeyIdentifier: computeThumbprint(kcCert.certificateRawBase64) }] as unknown[],
     } = {}) => {
       const servicePrincipalId = servicePrincipals[0]?.id ?? 'new-service-principal-id';
       mockGraphRoutes({
@@ -582,7 +610,20 @@ describe('Microsoft Graph API', () => {
               id: entraApp.appObjectId,
               appId: entraApp.appId,
               displayName: appNameFor(integration.id!),
-              keyCredentials: [{ customKeyIdentifier: computeThumbprint(kcCert.certificateRawBase64) }],
+              notes: getApplicationNotes({
+                environment: 'dev',
+                requester: integration.requester || '',
+                bcgovUnitName: citizensServices.name,
+                divisionName: technologyDivision.name,
+                description: integration.description || '<no description provided>',
+              }),
+              web: {
+                homePageUrl: integration.devHomePageUri,
+                redirectUris: [
+                  `${process.env.KEYCLOAK_V2_DEV_URL}/auth/realms/bcgovidir/broker/${integration.clientId}/endpoint`,
+                ],
+              },
+              keyCredentials,
               api: { acceptMappedClaims: true },
             },
           ],
@@ -614,6 +655,7 @@ describe('Microsoft Graph API', () => {
 
     const setup = () =>
       actualGraphApi.setupEntraIntegration(
+        entraApp.appId,
         appNameFor(integration.id!),
         'dev',
         integration,
@@ -643,7 +685,18 @@ describe('Microsoft Graph API', () => {
       });
 
       it('does not grant another assignment when the app already has one', async () => {
-        mockExistingApp({ appRoleAssignments: [{ id: 'assignment-id', principalId: 'synced-idir-users-group-id' }] });
+        mockExistingApp({
+          appRoleAssignments: [
+            {
+              id: 'assignment-id',
+              principalId: 'synced-idir-users-group-id',
+              appRoleId: 'default-app-role-id',
+              resourceId: entraApp.servicePrincipalId,
+              resourceDisplayName: 'an outdated display name',
+              principalDisplayName: 'an outdated group name',
+            },
+          ],
+        });
 
         await setup();
 
@@ -677,6 +730,22 @@ describe('Microsoft Graph API', () => {
         );
 
         expect(logger.error).toHaveBeenCalledWith({ err: error }, 'grantAppRoleAssignment failed');
+      });
+
+      it('ignores mutable display names when checking the required assignment', async () => {
+        mockExistingApp({
+          appRoleAssignments: [
+            {
+              principalId: 'synced-idir-users-group-id',
+              appRoleId: 'default-app-role-id',
+              resourceId: entraApp.servicePrincipalId,
+            },
+          ],
+        });
+
+        await setup();
+
+        expect(graphCalls('POST', graphPaths.appRoleAssignedTo)).toHaveLength(0);
       });
     });
 
@@ -712,7 +781,25 @@ describe('Microsoft Graph API', () => {
         expect(grants[0].data).toEqual(expect.objectContaining({ scope: requiredScopes }));
       });
 
-      it('does not look up Microsoft Graph or grant again when the OIDC scopes are already granted', async () => {
+      it('recognizes the required scopes regardless of order or additional scopes', async () => {
+        mockExistingApp({
+          grantedScopes: [
+            {
+              id: 'grant-id',
+              scope: 'email openid User.Read profile',
+              clientId: entraApp.servicePrincipalId,
+              resourceId: graphServicePrincipal.id,
+              consentType: 'AllPrincipals',
+            },
+          ],
+        });
+
+        await setup();
+
+        expect(graphCalls('POST', graphPaths.oauth2PermissionGrants)).toHaveLength(0);
+      });
+
+      it('does not grant again when the OIDC scopes are already granted', async () => {
         mockExistingApp();
 
         await setup();
@@ -720,7 +807,7 @@ describe('Microsoft Graph API', () => {
         expect(
           graphCalls('GET', graphPaths.servicePrincipalOauth2PermissionGrants(entraApp.servicePrincipalId)),
         ).toHaveLength(1);
-        expect(graphServicePrincipalLookups()).toHaveLength(0);
+        expect(graphServicePrincipalLookups()).toHaveLength(1);
         expect(graphCalls('POST', graphPaths.oauth2PermissionGrants)).toHaveLength(0);
       });
 
@@ -777,87 +864,37 @@ describe('Microsoft Graph API', () => {
         expect(graphCalls('POST', graphPaths.oauth2PermissionGrants)).toHaveLength(0);
       });
     });
-  });
 
-  describe('updateEntraIntegration', () => {
-    const currentAppName = appNameFor(integration.id!);
-    const notesFor = (request: Integration, unit = citizensServices, division = technologyDivision) =>
-      getApplicationNotes({
-        environment: 'dev',
-        requester: request.requester || '',
-        bcgovUnitName: unit.name,
-        divisionName: division.name,
-        description: request.description || '<no description provided>',
+    it('refuses to add a credential when existing certificate bytes are unavailable', async () => {
+      mockExistingApp({
+        keyCredentials: [
+          {
+            customKeyIdentifier: 'another-thumbprint',
+            key: null,
+          },
+        ],
       });
 
-    const update = ({
-      appName = currentAppName,
-      request = integration,
-      unit = citizensServices,
-      division = technologyDivision,
-    } = {}) =>
-      actualGraphApi.updateEntraIntegration(
-        entraApp.appId,
-        entraApp.servicePrincipalId,
-        appName,
-        request,
+      await expect(setup()).rejects.toThrow(
+        `Unable to upload the certificate to the application with objectId: ${entraApp.appObjectId}`,
+      );
+      expect(graphCalls('PATCH')).toHaveLength(0);
+    });
+
+    it('reuses an app with the same name when the previous database save failed', async () => {
+      mockExistingApp();
+
+      await actualGraphApi.setupEntraIntegration(
+        '',
+        appNameFor(integration.id!),
         'dev',
-        unit.name,
-        division.name,
+        integration,
+        kcCert,
+        citizensServices.name,
+        technologyDivision.name,
       );
 
-    beforeEach(() => {
-      // Notes embed a timestamp, so freeze the clock to make "unchanged" notes comparable.
-      jest.useFakeTimers({ now: new Date('2026-01-01T00:00:00.000Z') });
-      // Entra currently holds the base integration's name and notes.
-      const currentNotes = notesFor(integration);
-      mockGraphRoutes({
-        [`GET ${graphPaths.applicationByAppId}`]: () => ({
-          id: entraApp.appObjectId,
-          appId: entraApp.appId,
-          displayName: currentAppName,
-          notes: currentNotes,
-        }),
-        [`GET ${graphPaths.servicePrincipals}`]: () => ({
-          value: [{ id: entraApp.servicePrincipalId, appId: entraApp.appId }],
-        }),
-      });
-    });
-
-    afterEach(() => {
-      jest.useRealTimers();
-    });
-
-    it.each(fieldChanges)(
-      'patches the app registration and service principal when the $field changes',
-      async ({ changes, unit, division, project }) => {
-        const request = { ...integration, ...changes() };
-        const appName = appNameFor(integration.id!, { unit, division, project });
-        const expectedNotes = notesFor(request, unit, division);
-
-        await update({ appName, request, unit, division });
-
-        const appPatches = graphCalls('PATCH', graphPaths.application);
-        expect(appPatches).toHaveLength(1);
-        expect(appPatches[0].data).toEqual({ displayName: appName, notes: expectedNotes });
-
-        const servicePrincipalPatches = graphCalls('PATCH', graphPaths.servicePrincipal());
-        expect(servicePrincipalPatches).toHaveLength(1);
-        expect(servicePrincipalPatches[0].data).toEqual({ notes: expectedNotes });
-      },
-    );
-
-    it('does not patch anything when the name and notes are unchanged', async () => {
-      await update();
-
-      expect(graphCalls('PATCH')).toHaveLength(0);
-    });
-
-    it('throws without patching when the app registration no longer exists', async () => {
-      (axios.request as jest.Mock).mockResolvedValue({ data: { value: [] } });
-
-      await expect(update()).rejects.toThrow(`No application registration found for app ${currentAppName}`);
-      expect(graphCalls('PATCH')).toHaveLength(0);
+      expect(graphCalls('POST', graphPaths.applications)).toHaveLength(0);
     });
   });
 

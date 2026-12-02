@@ -42,11 +42,12 @@ export const getApplicationNotes = (data: {
   bcgovUnitName: string;
   divisionName: string;
   description: string;
+  createdAt?: string;
 }) => {
   const appEnv = process.env.APP_ENV === 'production' ? 'PROD' : 'SANDBOX';
   return [
     `Created by: ${data.requester}`,
-    `On: ${new Date().toISOString()}`,
+    ...(data.createdAt ? [`On: ${data.createdAt}`] : []),
     `On behalf of: ${data.bcgovUnitName} - ${data.divisionName}`,
     `Description: ${data.description}`,
     `Authentication to this app is brokered by ${appEnv} - ${data.environment}`,
