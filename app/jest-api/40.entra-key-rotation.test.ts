@@ -2,6 +2,7 @@ import { KeyCredential } from '@microsoft/microsoft-graph-types';
 import handler from '@app/pages/api/ms-graph/refreshApplicationKeyCredentials';
 import { computeThumbprint } from '@app/utils/entra-helpers';
 import { KC_ENTRA_IDP_REALM, KC_PS256_KEY_PROVIDER_ID } from '@app/utils/constants';
+import { models } from '@app/shared/sequelize/models/models';
 import { testClient } from './helpers/test-client';
 
 jest.mock('@app/keycloak/keys', () => ({
@@ -17,11 +18,6 @@ jest.mock('@app/utils/graph-api', () => ({
 }));
 jest.mock('@app/queries/entra-client', () => ({
   fetchAllEntraClients: jest.fn(),
-}));
-jest.mock('@app/queries/event', () => ({
-  audit: {
-    runAuditedOperation: jest.fn((_operation: unknown, call: () => Promise<unknown>) => call()),
-  },
 }));
 // X.509 parsing belongs to the helper's own tests; here only the thumbprint has to be faithful.
 jest.mock('@app/utils/entra-helpers', () => {
@@ -45,8 +41,6 @@ const graphApi = jest.requireMock('@app/utils/graph-api') as jest.Mocked<typeof 
 const entraClientQueries = jest.requireMock('@app/queries/entra-client') as jest.Mocked<
   typeof import('@app/queries/entra-client')
 >;
-const eventQueries = jest.requireMock('@app/queries/event') as jest.Mocked<typeof import('@app/queries/event')>;
-
 const ENDPOINT = '/api/ms-graph/refreshApplicationKeyCredentials';
 const AUTH_SECRET = 'rotation-secret';
 
@@ -210,14 +204,11 @@ describe('refreshApplicationKeyCredentials environment selection', () => {
     expect(resultFor(response.body, 'dev')).toEqual(expect.objectContaining({ rotated: true }));
     expect(keys.getActivePS256KeyProvider).toHaveBeenCalledTimes(1);
     expect(keys.getActivePS256KeyProvider).toHaveBeenCalledWith('dev', KC_ENTRA_IDP_REALM, KC_PS256_KEY_PROVIDER_ID);
-    expect(eventQueries.audit.runAuditedOperation).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: 'entra-key-rotate',
-        environment: 'dev',
+    await expect(
+      models.event.count({
+        where: { eventCode: 'entra-key-rotate', environment: 'dev', outcome: 'success' },
       }),
-      expect.any(Function),
-      expect.any(Object),
-    );
+    ).resolves.toBe(1);
   });
 
   it('rotates dev, test, and prod when no environment is given', async () => {
