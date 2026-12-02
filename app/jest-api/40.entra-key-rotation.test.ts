@@ -18,6 +18,11 @@ jest.mock('@app/utils/graph-api', () => ({
 jest.mock('@app/queries/entra-client', () => ({
   fetchAllEntraClients: jest.fn(),
 }));
+jest.mock('@app/queries/event', () => ({
+  audit: {
+    runAuditedOperation: jest.fn((_operation: unknown, call: () => Promise<unknown>) => call()),
+  },
+}));
 // X.509 parsing belongs to the helper's own tests; here only the thumbprint has to be faithful.
 jest.mock('@app/utils/entra-helpers', () => {
   const actual = jest.requireActual('@app/utils/entra-helpers');
@@ -40,6 +45,7 @@ const graphApi = jest.requireMock('@app/utils/graph-api') as jest.Mocked<typeof 
 const entraClientQueries = jest.requireMock('@app/queries/entra-client') as jest.Mocked<
   typeof import('@app/queries/entra-client')
 >;
+const eventQueries = jest.requireMock('@app/queries/event') as jest.Mocked<typeof import('@app/queries/event')>;
 
 const ENDPOINT = '/api/ms-graph/refreshApplicationKeyCredentials';
 const AUTH_SECRET = 'rotation-secret';
@@ -87,7 +93,13 @@ const setClients = (clientsByEnvironment: Record<string, FakeEntraClient[]>) => 
   );
 };
 
-const rotate = (query = '') => testClient(handler).get(`${ENDPOINT}${query}`).set('Authorization', AUTH_SECRET);
+const rotate = (query = '') => {
+  const environment = new URLSearchParams(query.replace(/^\?/, '')).get('environment');
+  return testClient(handler)
+    .post(ENDPOINT)
+    .set('Authorization', AUTH_SECRET)
+    .send(environment ? { environment } : {});
+};
 
 const resultFor = (body: any, environment: string) =>
   body.results.find((result: any) => result.environment === environment);
@@ -153,14 +165,14 @@ afterEach(() => {
 
 describe('refreshApplicationKeyCredentials authorization', () => {
   it('rejects a request without an authorization header', async () => {
-    const response = await testClient(handler).get(ENDPOINT);
+    const response = await testClient(handler).post(ENDPOINT);
 
     expect(response.status).toBe(401);
     expect(keys.createPS256Key).not.toHaveBeenCalled();
   });
 
   it('rejects a request with the wrong authorization header', async () => {
-    const response = await testClient(handler).get(ENDPOINT).set('Authorization', 'nope');
+    const response = await testClient(handler).post(ENDPOINT).set('Authorization', 'nope');
 
     expect(response.status).toBe(401);
     expect(keys.createPS256Key).not.toHaveBeenCalled();
@@ -169,14 +181,14 @@ describe('refreshApplicationKeyCredentials authorization', () => {
   it('rejects every request when the shared secret is not configured', async () => {
     delete process.env.API_AUTH_SECRET;
 
-    const response = await testClient(handler).get(ENDPOINT).set('Authorization', 'undefined');
+    const response = await testClient(handler).post(ENDPOINT).set('Authorization', 'undefined');
 
     expect(response.status).toBe(401);
     expect(keys.createPS256Key).not.toHaveBeenCalled();
   });
 
-  it('rejects methods other than GET', async () => {
-    const response = await testClient(handler).post(ENDPOINT).set('Authorization', AUTH_SECRET);
+  it('rejects methods other than POST', async () => {
+    const response = await testClient(handler).get(ENDPOINT).set('Authorization', AUTH_SECRET);
 
     expect(response.status).toBe(405);
     expect(keys.createPS256Key).not.toHaveBeenCalled();
@@ -198,6 +210,14 @@ describe('refreshApplicationKeyCredentials environment selection', () => {
     expect(resultFor(response.body, 'dev')).toEqual(expect.objectContaining({ rotated: true }));
     expect(keys.getActivePS256KeyProvider).toHaveBeenCalledTimes(1);
     expect(keys.getActivePS256KeyProvider).toHaveBeenCalledWith('dev', KC_ENTRA_IDP_REALM, KC_PS256_KEY_PROVIDER_ID);
+    expect(eventQueries.audit.runAuditedOperation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'entra-key-rotate',
+        environment: 'dev',
+      }),
+      expect.any(Function),
+      expect.any(Object),
+    );
   });
 
   it('rotates dev, test, and prod when no environment is given', async () => {
@@ -379,15 +399,22 @@ describe('refreshApplicationKeyCredentials rotation', () => {
     expect(keys.removeRealmKey).toHaveBeenCalledWith('dev', OLD_PROVIDER_ID, KC_ENTRA_IDP_REALM);
   });
 
-  it('uploads only the new certificate when the previous provider exposes none', async () => {
+  it('aborts when the active provider exposes no certificate', async () => {
     keys.getKeyCertByProviderId.mockImplementation((providerId: string) =>
       Promise.resolve(providerId === NEW_PROVIDER_ID ? NEW_CERT : null),
     );
 
     const response = await rotate('?environment=dev');
 
-    expect(credentialCallsFor('app-dev-1')).toEqual([[NEW_THUMBPRINT]]);
-    expect(resultFor(response.body, 'dev').rotated).toBe(true);
+    expect(response.status).toBe(500);
+    expect(resultFor(response.body, 'dev')).toEqual(
+      expect.objectContaining({
+        rotated: false,
+        message: expect.stringContaining('active PS256 key'),
+      }),
+    );
+    expect(keys.createPS256Key).not.toHaveBeenCalled();
+    expect(graphApi.replaceKeyCredentials).not.toHaveBeenCalled();
   });
 
   it('does not re-upload when the certificate is unchanged', async () => {
@@ -405,7 +432,7 @@ describe('refreshApplicationKeyCredentials abort before cutover', () => {
 
     const response = await rotate('?environment=dev');
 
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(500);
     expect(response.body.success).toBe(false);
     expect(resultFor(response.body, 'dev')).toEqual(
       expect.objectContaining({
@@ -484,14 +511,16 @@ describe('refreshApplicationKeyCredentials abort before cutover', () => {
     );
   });
 
-  it('rolls back only the registrations that were already updated', async () => {
+  it('rolls back the current registration when its PATCH is ambiguous', async () => {
     setClients({ dev: [makeClient('app-dev-1'), makeClient('app-dev-2'), makeClient('app-dev-3')] });
     const replace = graphApi.replaceKeyCredentials.getMockImplementation()!;
-    graphApi.replaceKeyCredentials.mockImplementation((appReg: any, credentials: KeyCredential[]) =>
-      appReg.id === objectIdFor('app-dev-3')
-        ? Promise.reject(new Error('Graph rejected the certificate'))
-        : replace(appReg, credentials),
-    );
+    let app3Calls = 0;
+    graphApi.replaceKeyCredentials.mockImplementation((appReg: any, credentials: KeyCredential[]) => {
+      if (appReg.id === objectIdFor('app-dev-3') && app3Calls++ === 0) {
+        return Promise.reject(new Error('Graph rejected the certificate'));
+      }
+      return replace(appReg, credentials);
+    });
 
     const response = await rotate('?environment=dev');
 
@@ -500,7 +529,8 @@ describe('refreshApplicationKeyCredentials abort before cutover', () => {
     );
     expect(thumbprintsOn('app-dev-1')).toEqual([OLD_THUMBPRINT]);
     expect(thumbprintsOn('app-dev-2')).toEqual([OLD_THUMBPRINT]);
-    expect(credentialCallsFor('app-dev-3')).toEqual([[OLD_THUMBPRINT, NEW_THUMBPRINT]]);
+    expect(credentialCallsFor('app-dev-3')).toEqual([[OLD_THUMBPRINT, NEW_THUMBPRINT], [OLD_THUMBPRINT]]);
+    expect(thumbprintsOn('app-dev-3')).toEqual([OLD_THUMBPRINT]);
   });
 
   it('still reports the original failure when the rollback itself fails', async () => {
@@ -513,7 +543,7 @@ describe('refreshApplicationKeyCredentials abort before cutover', () => {
 
     const response = await rotate('?environment=dev');
 
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(500);
     expect(resultFor(response.body, 'dev')).toEqual(expect.objectContaining({ rotated: false }));
   });
 
@@ -527,6 +557,31 @@ describe('refreshApplicationKeyCredentials abort before cutover', () => {
     );
     expect(graphApi.replaceKeyCredentials).not.toHaveBeenCalled();
     expect(keys.removeRealmKey).not.toHaveBeenCalled();
+  });
+
+  it('removes the standby provider when tracked client loading fails', async () => {
+    entraClientQueries.fetchAllEntraClients.mockRejectedValue(new Error('database unavailable'));
+
+    const response = await rotate('?environment=dev');
+
+    expect(response.status).toBe(500);
+    expect(keys.removeRealmKey).toHaveBeenCalledWith('dev', NEW_PROVIDER_ID, KC_ENTRA_IDP_REALM);
+    expect(graphApi.replaceKeyCredentials).not.toHaveBeenCalled();
+  });
+
+  it('does not roll back to the old key after cutover begins', async () => {
+    keys.updateRealmKeyProvider.mockImplementation(
+      (_environment: string, _realm: string, componentId: string, updates: { priority?: number }) =>
+        componentId === NEW_PROVIDER_ID && updates.priority === 200
+          ? Promise.reject(new Error('cutover result unknown'))
+          : Promise.resolve(),
+    );
+
+    const response = await rotate('?environment=dev');
+
+    expect(response.status).toBe(500);
+    expect(credentialCallsFor('app-dev-1')).toEqual([[OLD_THUMBPRINT, NEW_THUMBPRINT]]);
+    expect(keys.removeRealmKey).not.toHaveBeenCalledWith('dev', NEW_PROVIDER_ID, KC_ENTRA_IDP_REALM);
   });
 });
 
@@ -619,7 +674,7 @@ describe('refreshApplicationKeyCredentials environment isolation', () => {
 
     const response = await rotate();
 
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(500);
     expect(response.body.success).toBe(false);
     expect(resultFor(response.body, 'dev').rotated).toBe(false);
     expect(resultFor(response.body, 'test').rotated).toBe(true);
