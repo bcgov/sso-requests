@@ -212,4 +212,35 @@ describe('Get Differences', () => {
       new Set(['prodHomePageUri', 'devValidRedirectUris']),
     );
   });
+
+  it('uses readable division and BC Government Unit values in the diff', () => {
+    const original: any = { divisionId: 10, bcgovUnitId: 20 };
+    const updated: any = { divisionId: 11, bcgovUnitId: 21 };
+
+    expect(
+      getDifferences(updated, original, {
+        divisionId: {
+          fieldName: 'division',
+          values: { '10': 'Technology Division', '11': 'Security Division' },
+        },
+        bcgovUnitId: {
+          fieldName: 'bcgovUnit',
+          values: { '20': 'Citizens Services', '21': 'Finance' },
+        },
+      }),
+    ).toEqual([
+      {
+        kind: 'E',
+        path: ['division'],
+        lhs: 'Technology Division',
+        rhs: 'Security Division',
+      },
+      {
+        kind: 'E',
+        path: ['bcgovUnit'],
+        lhs: 'Citizens Services',
+        rhs: 'Finance',
+      },
+    ]);
+  });
 });

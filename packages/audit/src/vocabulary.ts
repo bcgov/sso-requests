@@ -27,6 +27,7 @@ export const AUDIT_ACTIONS = [
   // Secrets. `secret-rotate` is an inline operation; `credentials-view` is a
   // single strict row written before the secret is returned.
   'secret-rotate',
+  'entra-key-rotate',
   'credentials-view',
 
   // Client roles and their assignments. Inline operations.
