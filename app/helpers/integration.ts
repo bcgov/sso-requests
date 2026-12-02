@@ -108,12 +108,12 @@ export const usesOTPProd = (integration: Integration) => {
   return usesOTP(integration) && environments.includes('prod');
 };
 
-export const usesSdxServices = (integration: Integration) => {
+export const usesP2pServices = (integration: Integration) => {
   if (!integration) return false;
 
-  const { sdxEnabled = false } = integration;
+  const { p2pEnabled = false } = integration;
 
-  return sdxEnabled;
+  return p2pEnabled;
 };
 
 export const usesBcgovIdir = (integration: Integration) => {

@@ -20,14 +20,14 @@ change produces the same row whichever path it came through. Rows are never upda
 | `workflow_id`                              | The workflow that carried a workflow-backed action.                                                                                                                                                  |
 | `target_type`, `target_id`                 | What the action was done to: `user` / `service-account` (a Keycloak username, lowercased), `app-user` (a `users` row id), `role` (a role name), `team`, `integration` (a client id), `organization`. |
 | `environment`                              | `dev`, `test` or `prod`, for actions that happen in one Keycloak environment.                                                                                                                        |
-| `actor_type`, `actor_id`                   | Who did it: `user` (an IDIR user id), `service-account` (an API account's client id) or `system` (`workflow-engine`, `sdx-callback`, `stale-user-cleanup`, `user-record-deduplication`).             |
+| `actor_type`, `actor_id`                   | Who did it: `user` (an IDIR user id), `service-account` (an API account's client id) or `system` (`workflow-engine`, `p2p-callback`, `stale-user-cleanup`, `user-record-deduplication`).             |
 | `idir_userid`, `idir_user_display_name`    | Kept for existing panels; filled only when the actor is a user.                                                                                                                                      |
 | `details`                                  | Action-specific context, typed per action in `packages/audit/src/details.ts`. A failure adds `error: { message, status? }`.                                                                          |
 
 ### Outcomes
 
 - A change that only touches the database writes one `success` row, in the same transaction as the change.
-- A change that calls Keycloak or SDX writes `requested` first, then exactly one of `success` or `failure`
+- A change that calls Keycloak or P2P writes `requested` first, then exactly one of `success` or `failure`
   under the same `operation_id`. If the `requested` row cannot be written, the outside call is never made.
 - A workflow-backed change writes `requested` in the transaction that saves the integration and enqueues
   the workflow; the workflow engine (actor `system: workflow-engine`) writes the outcome. A workflow that a
@@ -80,12 +80,12 @@ A batch parent ends `success` only if every child did, with `details.total`, `su
 | `credentials-view` | Installation JSON or API-account credentials were viewed. Written before they are returned, or not returned.                                                           |
 | `logs-download`    | Client logs were downloaded: `requested`, then the Loki query, then `success` (with the line `count`) or `failure`. Logs are returned only once `success` is recorded. |
 
-### SDX
+### P2P
 
 | Action                      | Meaning                                                                                       |
 | --------------------------- | --------------------------------------------------------------------------------------------- |
-| `sdx-request-create`        | An access request was submitted to SDX; the success row carries its `submissionId`.           |
-| `sdx-access-request-update` | SDX called back with an approval and the client scopes were updated (`system: sdx-callback`). |
+| `p2p-request-create`        | An access request was submitted to P2P; the success row carries its `submissionId`.           |
+| `p2p-access-request-update` | P2P called back with an approval and the client scopes were updated (`system: p2p-callback`). |
 
 ### Teams
 

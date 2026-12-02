@@ -8,6 +8,7 @@ import { PRIMARY_RED } from 'styles/theme';
 import { noop } from 'lodash';
 import { canDeleteIntegration, canEditIntegration } from '@app/helpers/permissions';
 import DeleteModal from './DeleteModal';
+import { deleteIntegrationMessage } from '@app/components/P2pRevokeAccessModal';
 import ActionButton from './ActionButton';
 
 export const ActionButtonContainer = styled.div`
@@ -105,7 +106,7 @@ export default function Actionbuttons({
         projectName={request?.projectName}
         onConfirm={confirmDelete}
         title="Confirm Deletion"
-        content="You are about to delete this integration request. This action cannot be undone."
+        content={deleteIntegrationMessage(request)}
         openModal={showDeleteModal}
         handleCloseModal={handleCloseDeleteModal}
       />

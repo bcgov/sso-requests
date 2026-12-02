@@ -40,7 +40,7 @@ import {
   checkNotSocial,
   checkNotOTP,
   usesOTP,
-  usesSdxServices,
+  usesP2pServices,
   usesBcgovIdir,
   checkNotBcgovIdir,
   isReservedClientId,
@@ -99,7 +99,7 @@ import axios from 'axios';
 import { getKeycloakClientsByEnv } from './keycloak';
 import { hasAppPermission, appPermissions, commonPermissionsForAppRoles } from '@app/utils/authorize';
 import { doSkipPrivacyZoneScope } from '@app/queries/custom-requests';
-import { createSdxRequest } from './sdx-services';
+import { createP2pRequest, revokeP2pAccess } from './p2p-services';
 import { getEntraClientByRequestId, saveEntraClient } from '@app/queries/entra-client';
 import { audit } from '@app/queries/event';
 import { EnqueueResult, enqueueRequestWorkflow, executeEnqueuedWorkflow } from '@app/workflow/request-workflow';
@@ -624,11 +624,6 @@ export const updateRequest = async (
         current.clientId = `${kebabCase(current.projectName)}-${id}`;
       }
 
-      // SDX related operations
-      if (process.env.NEXT_PUBLIC_INCLUDE_SDX_SERVICES === 'true' && usesSdxServices(current) && current?.sdxServices) {
-        await createSdxRequest(session, current);
-      }
-
       // Ensures requested client ID is not reserved
       if (!generatedClientId && (current.status === 'draft' || current.clientId !== originalData.clientId)) {
         assertClientIdNotReserved(current.clientId);
@@ -652,6 +647,18 @@ export const updateRequest = async (
           if (existingKeycloakClient) refuse();
         }
       }
+
+      // P2P related operations
+      if (process.env.NEXT_PUBLIC_INCLUDE_P2P_SERVICES === 'true') {
+        if (usesP2pServices(current) && current?.p2pServices) {
+          await createP2pRequest(session, current);
+        } else if (originalData.status !== 'draft' && originalData.p2pEnabled && !current.p2pEnabled) {
+          // Turning P2P off revokes all of the integration's P2P access. Any integration submitted before may hold
+          // access or pending requests, whatever its status now; revokeP2pAccess sends nothing when it has none.
+          await revokeP2pAccess(session, current, 'p2p-disabled');
+        }
+      }
+
       current.status = TRANSITIONS.submit.to;
       let environments = current.environments.concat();
 
@@ -934,6 +941,13 @@ export const deleteRequest = async (session: Session, user: User, id: number) =>
         return saved;
       });
       return result.get({ plain: true });
+    }
+
+    // A deleted integration gives up all of its P2P access, whatever its status: any submitted integration may hold
+    // P2P access or pending requests, and revokeP2pAccess sends nothing when it has none. Sent before anything is
+    // saved, so a failure leaves the integration as it was and the delete can be retried.
+    if (process.env.NEXT_PUBLIC_INCLUDE_P2P_SERVICES === 'true' && current.p2pEnabled) {
+      await revokeP2pAccess(session, current, 'integration-deleted');
     }
 
     current.status = transition.to;

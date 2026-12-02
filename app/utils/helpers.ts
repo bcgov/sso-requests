@@ -265,7 +265,7 @@ export const transformErrors = (errors: any) => {
     } else if (error.property.includes('bcgovUnitId') || error.property.includes('divisionId')) {
       if (error.message === 'must be number') error.message = '';
       if (error.message === 'must be equal to one of the allowed values') error.message = '';
-    } else if (error.property.includes('sdxServices')) {
+    } else if (error.property.includes('p2pServices')) {
       if (error.message === 'must be object') error.message = '';
     }
 
@@ -579,7 +579,7 @@ export const normalizeRequest = (data: Integration, isMerged: boolean) => {
 
   if (data?.usesTeam === true) data.projectLead = false;
 
-  if (!data?.sdxEnabled) delete data.sdxServices;
+  if (!data?.p2pEnabled) delete data.p2pServices;
 
   return data;
 };
