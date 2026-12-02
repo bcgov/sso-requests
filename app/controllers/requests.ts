@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Op, Model, Transaction } from 'sequelize';
 import type { AuditEvent } from '@sso/audit';
 import { validateRequest, getRequiredBCSCScopes } from '@app/utils/server-helpers';
-import { camelCase, isEmpty, isString, kebabCase, upperFirst } from 'lodash';
+import { camelCase, isEmpty, isString, kebabCase, upperFirst, pick } from 'lodash';
 import {
   getDifferences,
   getDisplayName,
@@ -42,7 +42,6 @@ import {
   usesOTP,
   usesP2pServices,
   usesBcgovIdir,
-  checkNotBcgovIdir,
   isReservedClientId,
 } from '@app/helpers/integration';
 import { getAccountableEntity } from '@app/shared/templates/helpers';
@@ -52,7 +51,6 @@ import {
   samlFineGrainEndpointConfig,
   samlSignedAssertions,
 } from '@app/schemas';
-import { pick } from 'lodash';
 import {
   setupEntraIntegration,
   validateIdirEmail,
@@ -105,7 +103,6 @@ import { getEntraClientByRequestId, saveEntraClient } from '@app/queries/entra-c
 import { audit } from '@app/queries/event';
 import { EnqueueResult, enqueueRequestWorkflow, executeEnqueuedWorkflow } from '@app/workflow/request-workflow';
 import { countApplyOutcomes, recordAdoptedSubmission, workflowEventScope } from '@app/workflow/audit';
-import { KeyCredential } from '@microsoft/microsoft-graph-types';
 import { createPS256Key, getActivePS256KeyCert } from '@app/keycloak/keys';
 import { getByBcgovUnitAndDivision, getDivisionById, listDivisions } from '@app/queries/division';
 import { getBcgovUnitById, listBcgovUnits } from '@app/queries/bcgov-unit';
