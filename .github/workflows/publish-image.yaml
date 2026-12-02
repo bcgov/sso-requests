@@ -203,7 +203,7 @@ jobs:
           NEXT_PUBLIC_SSO_CONFIGURATION_ENDPOINT=https://test.loginproxy.gov.bc.ca/auth/realms/standard/.well-known/openid-configuration
           NEXT_PUBLIC_APP_URL=https://sso-requests-test.apps.gold.devops.gov.bc.ca
           NEXT_PUBLIC_INCLUDE_P2P_SERVICES=false
-          NEXT_PUBLIC_INCLUDE_BCGOVIDIR=false
+          NEXT_PUBLIC_INCLUDE_BCGOVIDIR=true
 
           API_AUTH_SECRET=$API_AUTH_SECRET
           GRAFANA_API_TOKEN=$GRAFANA_API_TOKEN
@@ -271,7 +271,7 @@ jobs:
           NEXT_PUBLIC_SSO_CONFIGURATION_ENDPOINT=https://loginproxy.gov.bc.ca/auth/realms/standard/.well-known/openid-configuration
           NEXT_PUBLIC_APP_URL=https://sso-requests.apps.gold.devops.gov.bc.ca
           NEXT_PUBLIC_INCLUDE_P2P_SERVICES=false
-          NEXT_PUBLIC_INCLUDE_BCGOVIDIR=false
+          NEXT_PUBLIC_INCLUDE_BCGOVIDIR=true
 
           API_AUTH_SECRET=$API_AUTH_SECRET
           GRAFANA_API_TOKEN=$GRAFANA_API_TOKEN

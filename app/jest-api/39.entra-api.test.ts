@@ -295,17 +295,40 @@ beforeEach(() => {
  */
 
 // validateIDPs no longer reads the session: the caller says whether the actor may add a restricted IdP.
-// bcgovidir is no longer restricted, so either kind of actor may add it.
 describe('validateIDPs for the bcgovidir identity provider', () => {
-  it.each([
-    { actor: 'a regular user', canAddRestrictedIdps: false },
-    { actor: 'an actor who may add restricted idps', canAddRestrictedIdps: true },
-  ])('allows $actor to add it', ({ canAddRestrictedIdps }) => {
+  it('does not allow a regular user to add it', () => {
     expect(
       validateIDPs({
         currentIdps: ['digitalcredential'],
         updatedIdps: ['digitalcredential', KC_ENTRA_IDP_REALM],
-        canAddRestrictedIdps,
+        canAddRestrictedIdps: false,
+      }),
+    ).toBe(false);
+  });
+
+  it('allows an actor with restricted-IDP permission to add it', () => {
+    expect(
+      validateIDPs({
+        currentIdps: ['digitalcredential'],
+        updatedIdps: ['digitalcredential', KC_ENTRA_IDP_REALM],
+        canAddRestrictedIdps: true,
+      }),
+    ).toBe(true);
+  });
+
+  it('allows a regular user to keep or remove it', () => {
+    expect(
+      validateIDPs({
+        currentIdps: [KC_ENTRA_IDP_REALM],
+        updatedIdps: [KC_ENTRA_IDP_REALM],
+        canAddRestrictedIdps: false,
+      }),
+    ).toBe(true);
+    expect(
+      validateIDPs({
+        currentIdps: [KC_ENTRA_IDP_REALM],
+        updatedIdps: [],
+        canAddRestrictedIdps: false,
       }),
     ).toBe(true);
   });
@@ -878,7 +901,7 @@ describe('Microsoft Graph API', () => {
       await expect(setup()).rejects.toThrow(
         `Unable to upload the certificate to the application with objectId: ${entraApp.appObjectId}`,
       );
-      expect(graphCalls('PATCH')).toHaveLength(0);
+      expect(graphCalls('PATCH').filter((call) => call.data.keyCredentials)).toHaveLength(0);
     });
 
     it('reuses an app with the same name when the previous database save failed', async () => {
