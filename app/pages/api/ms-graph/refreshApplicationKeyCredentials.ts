@@ -175,7 +175,7 @@ const rotateEnvironment = async (environment: string): Promise<RotationResult> =
     throw err;
   }
 
-  if (!newProvider || !newCert) {
+  if (!newProvider) {
     throw new Error(`Unable to complete Entra key rotation in ${environment}`);
   }
   const currentThumbprint = computeThumbprint(currentCert.certificateRawBase64);
