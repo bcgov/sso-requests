@@ -111,7 +111,7 @@
     "@types/validator": "^13.15.10",
     "@types/xml2js": "^0.4.14",
     "babel-jest": "^29.7.0",
-    "cypress": "^16.5.0",
+    "cypress": "^15.21.1",
     "cypress-plugin-api": "^2.12.3",
     "cypress-real-events": "^1.15.1",
     "eslint": "10.14.0",
