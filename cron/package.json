@@ -20,7 +20,8 @@
     "eslint-plugin-prettier": "^5.5.7",
     "flatted": "^3.4.4",
     "prettier": "^3.10.1",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "cross-spawn": ">=7.1.0"
   },
   "resolutions": {
     "picomatch": ">=4.0.4",
