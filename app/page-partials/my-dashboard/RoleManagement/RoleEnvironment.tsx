@@ -569,113 +569,111 @@ const RoleEnvironment = ({ environment, integration, alert, viewOnly = false }: 
     const filterUsers = users.filter((user) => !user.username.startsWith('service-account-'));
     if (rightPanelTab === 'Users') {
       rightPanel = (
-        <>
-          <div style={{ marginTop: '0.5rem' }}>
-            <button
-              type="button"
-              className="primary short"
-              onClick={exportRoleUsers}
-              disabled={users.length === 0 || userLoading}
-            >
-              Export
-            </button>
-            <TableNew
-              dataTestId="role-users-table"
-              variant="mini"
-              columns={[
-                {
-                  accessorKey: 'idp',
-                  header: 'IDP',
-                },
-                {
-                  accessorKey: 'guid',
-                  header: 'GUID',
-                },
-                {
-                  accessorKey: 'email',
-                  header: 'Email',
-                },
-                {
-                  accessorKey: 'actions',
-                  header: 'Actions',
+        <div style={{ marginTop: '0.5rem' }}>
+          <button
+            type="button"
+            className="primary short"
+            onClick={exportRoleUsers}
+            disabled={users.length === 0 || userLoading}
+          >
+            Export
+          </button>
+          <TableNew
+            dataTestId="role-users-table"
+            variant="mini"
+            columns={[
+              {
+                accessorKey: 'idp',
+                header: 'IDP',
+              },
+              {
+                accessorKey: 'guid',
+                header: 'GUID',
+              },
+              {
+                accessorKey: 'email',
+                header: 'Email',
+              },
+              {
+                accessorKey: 'actions',
+                header: 'Actions',
 
-                  cell: (props) => {
-                    const user = filterUsers.find((u) => {
-                      const username = u.username.split('@')[0];
-                      return username === props.row.getValue('guid');
-                    });
-                    const idpMeta = Object.values(propertyOptionMap)
-                      .flat()
-                      .find((v) => v.value === props.row.getValue('idp'));
-                    return (
-                      <RightFloatUsersActionsButtons>
-                        <span
-                          onClick={(event) => {
-                            event.stopPropagation();
+                cell: (props) => {
+                  const user = filterUsers.find((u) => {
+                    const username = u.username.split('@')[0];
+                    return username === props.row.getValue('guid');
+                  });
+                  const idpMeta = Object.values(propertyOptionMap)
+                    .flat()
+                    .find((v) => v.value === props.row.getValue('idp'));
+                  return (
+                    <RightFloatUsersActionsButtons>
+                      <span
+                        onClick={(event) => {
+                          event.stopPropagation();
 
-                            infoModalRef.current.open({
-                              guid: user!.username.split('@')[0],
-                              attributes: {
-                                ...reduce(
-                                  idpMeta ? [idpMeta] : [],
-                                  (ret: { [key: string]: string }, keyVal: PropertyOption) => {
-                                    ret[keyVal.label] = get(user, keyVal.value);
-                                    return ret;
-                                  },
-                                  {},
-                                ),
-                                ...user!.attributes,
-                              },
-                            });
-                          }}
-                        >
-                          <FontAwesomeIcon style={{ color: '#000' }} icon={faEye} size="lg" aria-label="User Detail" />
+                          infoModalRef.current.open({
+                            guid: user!.username.split('@')[0],
+                            attributes: {
+                              ...reduce(
+                                idpMeta ? [idpMeta] : [],
+                                (ret: { [key: string]: string }, keyVal: PropertyOption) => {
+                                  ret[keyVal.label] = get(user, keyVal.value);
+                                  return ret;
+                                },
+                                {},
+                              ),
+                              ...user!.attributes,
+                            },
+                          });
+                        }}
+                      >
+                        <FontAwesomeIcon style={{ color: '#000' }} icon={faEye} size="lg" aria-label="User Detail" />
+                      </span>
+
+                      {canManageRoleMappings && (
+                        <span onClick={() => removeUserModalRef.current.open(user)}>
+                          &nbsp;&nbsp;
+                          <FontAwesomeIcon
+                            style={{ color: '#FF0303' }}
+                            icon={faMinusCircle}
+                            size="lg"
+                            aria-label="Remove User"
+                          />
                         </span>
-
-                        {canManageRoleMappings && (
-                          <span onClick={() => removeUserModalRef.current.open(user)}>
-                            &nbsp;&nbsp;
-                            <FontAwesomeIcon
-                              style={{ color: '#FF0303' }}
-                              icon={faMinusCircle}
-                              size="lg"
-                              aria-label="Remove User"
-                            />
-                          </span>
-                        )}
-                      </RightFloatUsersActionsButtons>
-                    );
-                  },
+                      )}
+                    </RightFloatUsersActionsButtons>
+                  );
                 },
-              ]}
-              data={
-                filterUsers.map((user) => {
-                  const usernameSplit = user.username.split('@');
-                  if (usernameSplit.length < 2) return [];
+              },
+            ]}
+            data={
+              filterUsers.map((user) => {
+                const usernameSplit = user.username.split('@');
+                if (usernameSplit.length < 2) return [];
 
-                  const [guid, idp] = usernameSplit;
-                  const idpMeta = propertyOptionMap[idp];
+                const [guid, idp] = usernameSplit;
+                const idpMeta = propertyOptionMap[idp];
 
-                  return {
-                    idp: idpMap[idp],
-                    guid: guid,
-                    email: user.email,
-                  };
-                }) || []
-              }
-              loading={userLoading}
-              enableGlobalSearch={true}
-              noDataFoundMessage={<span>No users found.</span>}
-              serverPageIndex={roleUsersPage}
-              onPageChange={setRoleUsersPage}
-              totalRowCount={roleUsersCount}
-              onPageSizeChange={setRoleUsersLimit}
-              globalSearchPlaceholder="Search users"
-              globalSearchOnChange={handleRoleUsersSearchChange}
-              globalSearchValue={roleUsersSearchKey}
-            ></TableNew>
-          </div>
-        </>
+                return {
+                  idp: idpMap[idp],
+                  guid: guid,
+                  email: user.email,
+                };
+              }) || []
+            }
+            loading={userLoading}
+            enableGlobalSearch={true}
+            noDataFoundMessage={<span>No users found.</span>}
+            serverPageIndex={roleUsersPage}
+            onPageChange={setRoleUsersPage}
+            totalRowCount={roleUsersCount}
+            onPageSizeChange={setRoleUsersLimit}
+            globalSearchPlaceholder="Search users"
+            globalSearchOnChange={handleRoleUsersSearchChange}
+            globalSearchValue={roleUsersSearchKey}
+          ></TableNew>
+        </div>
       );
     } else if (rightPanelTab === 'Service Accounts') {
       rightPanel = (

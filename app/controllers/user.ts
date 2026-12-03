@@ -293,6 +293,9 @@ export const updateUserRoles = async (
     environment,
     username,
     roleNames: uniq([...add, ...remove]),
+    // A removed IdP may still have existing Keycloak mappings that must be revocable.
+    // Never bypass the IdP check when this request grants any role.
+    allowInactiveIdp: add.length === 0 && remove.length > 0,
   });
   const { parent, changes } = roleMappingOperations({
     requestId: integration.id,
