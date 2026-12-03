@@ -653,7 +653,6 @@ const RoleEnvironment = ({ environment, integration, alert, viewOnly = false }: 
                 if (usernameSplit.length < 2) return [];
 
                 const [guid, idp] = usernameSplit;
-                const idpMeta = propertyOptionMap[idp];
 
                 return {
                   idp: idpMap[idp],
