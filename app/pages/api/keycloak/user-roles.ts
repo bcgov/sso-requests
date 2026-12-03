@@ -2,8 +2,7 @@ import type { NextApiRequest, NextApiResponse } from 'next';
 import { authenticate } from '@app/utils/authenticate';
 import { Session } from '@app/shared/interfaces';
 import { handleError, withApiLogging } from '@app/utils/api';
-import { processUserSession } from '@app/controllers/user';
-import { listClientRolesByUsers, updateUserRoles } from '@app/controllers/user';
+import { listClientRolesByUsers, updateUserRoles, processUserSession } from '@app/controllers/user';
 
 async function handler(req: NextApiRequest, res: NextApiResponse) {
   try {

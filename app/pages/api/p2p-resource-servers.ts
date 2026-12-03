@@ -3,7 +3,7 @@ import { authenticate } from '@app/utils/authenticate';
 import { Session } from '@app/shared/interfaces';
 import { handleError, withApiLogging } from '@app/utils/api';
 import { processUserSession } from '@app/controllers/user';
-import { listSdxResourceServers } from '@app/controllers/sdx-services';
+import { listP2pResourceServers } from '@app/controllers/p2p-services';
 
 async function handler(req: NextApiRequest, res: NextApiResponse) {
   try {
@@ -12,10 +12,10 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
     await processUserSession(userSession as Session);
 
     if (req.method === 'GET') {
-      if (process.env.NEXT_PUBLIC_INCLUDE_SDX_SERVICES !== 'true') {
-        return res.status(403).json({ success: false, message: 'SDX services not enabled' });
+      if (process.env.NEXT_PUBLIC_INCLUDE_P2P_SERVICES !== 'true') {
+        return res.status(403).json({ success: false, message: 'P2P services not enabled' });
       }
-      const result = await listSdxResourceServers();
+      const result = await listP2pResourceServers();
       return res.status(200).json(result);
     } else {
       res.setHeader('Allow', ['GET']);

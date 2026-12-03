@@ -23,7 +23,8 @@ permissions:
 
 jobs:
   smoke-test:
-    runs-on: ubuntu-latest
+    runs-on:
+      group: bcgov-azure-lz-live-github-managed-runners # GitHub Managed Runners injected into an Azure VNet
     strategy:
       fail-fast: false
     steps:
@@ -75,7 +76,7 @@ jobs:
         working-directory: app
 
       - name: E2E Tests
-        uses: cypress-io/github-action@82482149c343a5dee155d22104111b9319f9dd45 # v7.1.6
+        uses: cypress-io/github-action@f790eee7a50d9505912f50c2095510be7de06aa7 # v6.10.9
         id: smoke
         continue-on-error: false
         env:

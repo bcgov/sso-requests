@@ -65,6 +65,7 @@ describe('getApplicationNotes', () => {
       bcgovUnitName: 'Citizens Services',
       divisionName: 'Technology Division',
       description: 'A project that does things',
+      createdAt: '2026-01-01T00:00:00.000Z',
     });
 
     const lines = notes.split('\n');
@@ -73,5 +74,17 @@ describe('getApplicationNotes', () => {
     expect(lines[2]).toBe('On behalf of: Citizens Services - Technology Division');
     expect(lines[3]).toBe('Description: A project that does things');
     expect(lines[4]).toMatch(/^Authentication to this app is brokered by .* - dev$/);
+  });
+
+  it('produces stable notes when no creation timestamp is supplied', () => {
+    const data = {
+      environment: 'dev',
+      requester: 'Jane Doe',
+      bcgovUnitName: 'Citizens Services',
+      divisionName: 'Technology Division',
+      description: 'A project that does things',
+    };
+
+    expect(getApplicationNotes(data)).toBe(getApplicationNotes(data));
   });
 });

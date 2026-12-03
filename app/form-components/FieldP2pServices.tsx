@@ -2,21 +2,26 @@ import { Tabs } from '@bcgov-sso/common-react-components';
 import FieldTemplate from './FieldTemplate';
 import { FieldTemplateProps } from '@rjsf/utils/lib/types';
 import styled from 'styled-components';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { FORM_TOP_SPACING } from 'styles/theme';
 import {
-  SDXAllowedAccessForClient,
-  SDXAccessRequest,
-  SDXResourceServer,
-  SDXService,
-  SDXServiceScope,
+  P2PAllowedAccessForClient,
+  P2PAccessRequest,
+  P2PResourceServer,
+  P2PService,
+  P2PServiceScope,
 } from '@app/shared/interfaces';
-import SDXServicesSelector, { ScopeReference } from '@app/components/SDXServicesSelector';
-import { SDX_ENVIRONMENTS } from '@app/utils/constants';
+import P2PServicesSelector, { ScopeReference } from '@app/components/P2PServicesSelector';
+import { P2P_ENVIRONMENTS } from '@app/utils/constants';
 
 const TabWrapper = styled.div<{ short?: boolean }>`
   padding-top: ${FORM_TOP_SPACING};
   ${(props) => (props.short ? 'max-width: 800px;' : '')}
+`;
+
+const AccessStatus = styled.p`
+  padding-top: ${FORM_TOP_SPACING};
+  max-width: 850px;
 `;
 
 export type EnvironmentKey = 'non-production' | 'production';
@@ -27,9 +32,19 @@ type ClientScopeState = {
   pendingScopeIds: SelectedScopesByTab;
 };
 
-type SdxServicesPayload = {
-  resourceServers: SDXResourceServer[];
+type P2pServicesPayload = {
+  resourceServers: P2PResourceServer[];
 };
+
+/**
+ * Whether the current P2P access of the integration has loaded. Until it has, the selection may lack approved scopes,
+ * and submitting it would revoke them, so the selection can be neither edited nor submitted.
+ */
+export type P2pAccessState = 'loading' | 'ready' | 'failed';
+
+export const P2P_ACCESS_LOADING_MESSAGE = 'Loading the current P2P access of this integration…';
+export const P2P_ACCESS_FAILED_MESSAGE =
+  'The current P2P access of this integration could not be loaded, so the P2P services cannot be changed. Please reload the page.';
 
 /** Safely converts nullable values to arrays to avoid repeated null checks. */
 function asArray<T>(value: T[] | undefined | null): T[] {
@@ -37,9 +52,9 @@ function asArray<T>(value: T[] | undefined | null): T[] {
 }
 
 const ENVIRONMENT_VALUES =
-  process.env.NEXT_PUBLIC_APP_ENV === 'production' ? SDX_ENVIRONMENTS['production'] : SDX_ENVIRONMENTS['sandbox'];
+  process.env.NEXT_PUBLIC_APP_ENV === 'production' ? P2P_ENVIRONMENTS['production'] : P2P_ENVIRONMENTS['sandbox'];
 
-/** Normalizes raw SDX environment values into one of the supported tab keys. */
+/** Normalizes raw P2P environment values into one of the supported tab keys. */
 export function normalizeEnvironment(environment: string | undefined | null): EnvironmentKey {
   const normalized = String(environment || '')
     .trim()
@@ -48,10 +63,10 @@ export function normalizeEnvironment(environment: string | undefined | null): En
 }
 
 export function getResourceServersForEnvironment(
-  sdxServices: SDXResourceServer[],
+  p2pServices: P2PResourceServer[],
   environment: EnvironmentKey,
-): SDXResourceServer[] {
-  return asArray(sdxServices).filter(
+): P2PResourceServer[] {
+  return asArray(p2pServices).filter(
     (resourceServer) => normalizeEnvironment(resourceServer?.environment) === environment,
   );
 }
@@ -75,33 +90,28 @@ function getScopeMatcherKey(resourceServerKey: string, apiKey: string, versionKe
   return [resourceServerKey, apiKey, versionKey, scopeKey].join(SCOPE_ID_SEPARATOR).toLowerCase();
 }
 
-/** Looser matcher key, ignoring version, still scoped to the same resource server and service. */
-function getServiceScopeKey(resourceServerKey: string, apiKey: string, scopeKey: string) {
-  return [resourceServerKey, apiKey, scopeKey].join(SCOPE_ID_SEPARATOR).toLowerCase();
-}
-
 /** Returns a stable service key even when fields are partially populated. */
-function getServiceKey(service: SDXService): string {
+function getServiceKey(service: P2PService): string {
   return service.name || 'unknown-service';
 }
 
 /** Returns a stable resource server key even when fields are partially populated. */
-function getResourceServerKey(resourceServer: SDXResourceServer): string {
+function getResourceServerKey(resourceServer: P2PResourceServer): string {
   return resourceServer.id || resourceServer.name || resourceServer.organization || 'unknown-resource-server';
 }
 
 /** Extracts the scope label from both string and object-based scope formats. */
-function getScopeLabel(scope: SDXServiceScope | string): string {
+function getScopeLabel(scope: P2PServiceScope | string): string {
   return typeof scope === 'string' ? scope : scope.label;
 }
 
 /** Normalizes service scopes into a single iterable type. */
-function getServiceScopes(service: SDXService): Array<SDXServiceScope | string> {
-  return asArray<SDXServiceScope | string>(service?.scopes as Array<SDXServiceScope | string> | undefined | null);
+function getServiceScopes(service: P2PService): Array<P2PServiceScope | string> {
+  return asArray<P2PServiceScope | string>(service?.scopes as Array<P2PServiceScope | string> | undefined | null);
 }
 
 /** Builds a lookup map used by the selected-scope panel for quick label resolution. */
-function getScopeReferences(data: SDXResourceServer[] = []) {
+function getScopeReferences(data: P2PResourceServer[] = []) {
   if (!Array.isArray(data)) return {};
   const references: Record<string, ScopeReference> = {};
 
@@ -128,23 +138,19 @@ function getScopeReferences(data: SDXResourceServer[] = []) {
  * and pending access returned for the client.
  */
 export function getClientScopeState(
-  approved: SDXAllowedAccessForClient | null,
-  pending: SDXAllowedAccessForClient | null,
-  sdxServices: SDXResourceServer[] = [],
+  approved: P2PAllowedAccessForClient | null,
+  pending: P2PAllowedAccessForClient | null,
+  p2pServices: P2PResourceServer[] = [],
 ): ClientScopeState {
   const approvedScopeIds: SelectedScopesByTab = { 'non-production': new Set<string>(), production: new Set<string>() };
   const pendingScopeIds: SelectedScopesByTab = { 'non-production': new Set<string>(), production: new Set<string>() };
 
-  if (!Array.isArray(sdxServices)) return { approvedScopeIds, pendingScopeIds };
+  if (!Array.isArray(p2pServices)) return { approvedScopeIds, pendingScopeIds };
 
-  // Matcher keys are grouped by environment and resource server so allowed access never leaks
-  // into a different organization, service or tab that happens to share a scope label.
-  const collectKeysByEnvironment = (allowed: SDXAllowedAccessForClient | null) => {
+  // Matcher keys are grouped by environment and include the resource server, service and version, so allowed access
+  // never leaks into a different organization, service, version or tab that happens to share a scope label.
+  const collectKeysByEnvironment = (allowed: P2PAllowedAccessForClient | null) => {
     const matcherKeys: Record<EnvironmentKey, Set<string>> = {
-      'non-production': new Set<string>(),
-      production: new Set<string>(),
-    };
-    const serviceScopeKeys: Record<EnvironmentKey, Set<string>> = {
       'non-production': new Set<string>(),
       production: new Set<string>(),
     };
@@ -155,20 +161,20 @@ export function getClientScopeState(
       asArray(resourceServer?.services).forEach((service) => {
         const serviceKey = getServiceKey(service);
         getServiceScopes(service).forEach((scope) => {
-          const scopeLabel = getScopeLabel(scope);
-          serviceScopeKeys[environment].add(getServiceScopeKey(resourceServerKey, serviceKey, scopeLabel));
-          matcherKeys[environment].add(getScopeMatcherKey(resourceServerKey, serviceKey, service.version, scopeLabel));
+          matcherKeys[environment].add(
+            getScopeMatcherKey(resourceServerKey, serviceKey, service.version, getScopeLabel(scope)),
+          );
         });
       });
     });
 
-    return { matcherKeys, serviceScopeKeys };
+    return matcherKeys;
   };
 
   const approvedKeys = collectKeysByEnvironment(approved);
   const pendingKeys = collectKeysByEnvironment(pending);
 
-  asArray(sdxServices).forEach((resourceServer) => {
+  asArray(p2pServices).forEach((resourceServer) => {
     const resourceServerKey = getResourceServerKey(resourceServer);
     const environment = normalizeEnvironment(resourceServer?.environment);
 
@@ -178,18 +184,9 @@ export function getClientScopeState(
         const scopeLabel = getScopeLabel(scope);
         const scopeId = getScopeId(resourceServerKey, serviceKey, service.version, scopeLabel);
         const matcherKey = getScopeMatcherKey(resourceServerKey, serviceKey, service.version, scopeLabel);
-        const serviceScopeKey = getServiceScopeKey(resourceServerKey, serviceKey, scopeLabel);
 
-        if (
-          pendingKeys.matcherKeys[environment].has(matcherKey) ||
-          pendingKeys.serviceScopeKeys[environment].has(serviceScopeKey)
-        )
-          pendingScopeIds[environment].add(scopeId);
-        if (
-          approvedKeys.matcherKeys[environment].has(matcherKey) ||
-          approvedKeys.serviceScopeKeys[environment].has(serviceScopeKey)
-        )
-          approvedScopeIds[environment].add(scopeId);
+        if (pendingKeys[environment].has(matcherKey)) pendingScopeIds[environment].add(scopeId);
+        if (approvedKeys[environment].has(matcherKey)) approvedScopeIds[environment].add(scopeId);
       });
     });
   });
@@ -203,12 +200,12 @@ export function getClientScopeState(
  */
 function getSelectedResourceServers(
   selectedScopeIds: Set<string>,
-  sdxServices: SDXResourceServer[],
+  p2pServices: P2PResourceServer[],
   environment: EnvironmentKey,
-): SDXResourceServer[] {
-  const selectedResourceServers: SDXResourceServer[] = [];
+): P2PResourceServer[] {
+  const selectedResourceServers: P2PResourceServer[] = [];
 
-  getResourceServersForEnvironment(sdxServices, environment).forEach((resourceServer) => {
+  getResourceServersForEnvironment(p2pServices, environment).forEach((resourceServer) => {
     const resourceServerKey = getResourceServerKey(resourceServer);
 
     const selectedServices = asArray(resourceServer.services)
@@ -226,9 +223,9 @@ function getSelectedResourceServers(
           name: service.name,
           version: service.version,
           scopes: selectedScopes,
-        } as SDXService;
+        } as P2PService;
       })
-      .filter((service): service is SDXService => !!service);
+      .filter((service): service is P2PService => !!service);
 
     if (selectedServices.length === 0) return;
 
@@ -246,18 +243,18 @@ function getSelectedResourceServers(
 }
 
 /** Combines selected scope state from both tabs into a flat resource-server list payload. */
-export function buildSdxRequestPayloadFromSelectedScopes(
+export function buildP2pRequestPayloadFromSelectedScopes(
   selectedScopesByTab: SelectedScopesByTab,
-  sdxServices: SDXResourceServer[],
-): SDXAccessRequest['resourceServers'] {
+  p2pServices: P2PResourceServer[],
+): P2PAccessRequest['resourceServers'] {
   const nonProductionResourceServers = getSelectedResourceServers(
     selectedScopesByTab['non-production'] ?? new Set<string>(),
-    sdxServices,
+    p2pServices,
     'non-production',
   );
   const productionResourceServers = getSelectedResourceServers(
     selectedScopesByTab.production ?? new Set<string>(),
-    sdxServices,
+    p2pServices,
     'production',
   );
 
@@ -265,7 +262,7 @@ export function buildSdxRequestPayloadFromSelectedScopes(
 }
 
 /** Flattens resource-server scopes to synthetic ids for state restoration. */
-function getSelectedScopeIdsFromResourceServers(resourceServers: SDXResourceServer[] | undefined): string[] {
+function getSelectedScopeIdsFromResourceServers(resourceServers: P2PResourceServer[] | undefined): string[] {
   const scopeIds: string[] = [];
 
   asArray(resourceServers).forEach((resourceServer) => {
@@ -320,7 +317,7 @@ export function restoreSelectedScopesByTab(
       production: new Set<string>(),
     };
 
-    asArray(parsed.resourceServers as SDXResourceServer[]).forEach((resourceServer) => {
+    asArray(parsed.resourceServers as P2PResourceServer[]).forEach((resourceServer) => {
       const environment = normalizeEnvironment(resourceServer?.environment);
       const scopeIds = getSelectedScopeIdsFromResourceServers([resourceServer]);
       scopeIds.forEach((scopeId) => selectedByTab[environment].add(scopeId));
@@ -329,9 +326,9 @@ export function restoreSelectedScopesByTab(
     return createTabSelection(requiredScopeIds, selectedByTab);
   }
 
-  // Current format: sdxServices is an array of selected resource servers.
+  // Current format: p2pServices is an array of selected resource servers.
   if (Array.isArray(serialized)) {
-    const selectedFromSaved = serialized as SDXResourceServer[];
+    const selectedFromSaved = serialized as P2PResourceServer[];
     const selectedByTab: SelectedScopesByTab = {
       'non-production': new Set<string>(),
       production: new Set<string>(),
@@ -361,8 +358,8 @@ export function restoreSelectedScopesByTab(
     });
   }
 
-  const nonProductionRequest = parsed['non-production'] as SDXAccessRequest | undefined;
-  const productionRequest = parsed.production as SDXAccessRequest | undefined;
+  const nonProductionRequest = parsed['non-production'] as P2PAccessRequest | undefined;
+  const productionRequest = parsed.production as P2PAccessRequest | undefined;
 
   return createTabSelection(requiredScopeIds, {
     'non-production': new Set<string>(getSelectedScopeIdsFromResourceServers(nonProductionRequest?.resourceServers)),
@@ -370,8 +367,15 @@ export function restoreSelectedScopesByTab(
   });
 }
 
+/** Returns `current` itself when it already holds every added scope, otherwise a new set with them added. */
+function withScopes(current: Set<string> | undefined, ...additions: Set<string>[]): Set<string> {
+  const base = current ?? new Set<string>();
+  const missing = additions.flatMap((scopes) => Array.from(scopes)).filter((scopeId) => !base.has(scopeId));
+  return missing.length === 0 && current ? current : new Set<string>([...Array.from(base), ...missing]);
+}
+
 const tabItems = (
-  sdxServices: SDXResourceServer[],
+  p2pServices: P2PResourceServer[],
   scopeReferences: Record<string, ScopeReference>,
   pendingScopeIds: SelectedScopesByTab,
   selectedScopesByTab: SelectedScopesByTab,
@@ -384,11 +388,11 @@ const tabItems = (
     label: `Non-Production (${selectedScopesByTab['non-production']?.size ?? 0})`,
     children: (
       <TabWrapper>
-        <SDXServicesSelector
+        <P2PServicesSelector
           scopeReferences={scopeReferences}
           pendingScopeIds={pendingScopeIds['non-production']}
           selectedScopes={selectedScopesByTab['non-production'] ?? new Set<string>()}
-          data={getResourceServersForEnvironment(sdxServices, 'non-production')}
+          data={getResourceServersForEnvironment(p2pServices, 'non-production')}
           onToggleScope={(scopeId) => onToggleScope('non-production', scopeId)}
           onToggleVersion={(scopeIds) => onToggleVersion('non-production', scopeIds)}
           onRemoveAllScopes={() => onClearTabScopes('non-production')}
@@ -401,11 +405,11 @@ const tabItems = (
     label: `Production (${selectedScopesByTab.production?.size ?? 0})`,
     children: (
       <TabWrapper>
-        <SDXServicesSelector
+        <P2PServicesSelector
           scopeReferences={scopeReferences}
           pendingScopeIds={pendingScopeIds.production}
           selectedScopes={selectedScopesByTab.production ?? new Set<string>()}
-          data={getResourceServersForEnvironment(sdxServices, 'production')}
+          data={getResourceServersForEnvironment(p2pServices, 'production')}
           onToggleScope={(scopeId) => onToggleScope('production', scopeId)}
           onToggleVersion={(scopeIds) => onToggleVersion('production', scopeIds)}
           onRemoveAllScopes={() => onClearTabScopes('production')}
@@ -415,28 +419,38 @@ const tabItems = (
   },
 ];
 
-export default function FieldSdxServices(props: Readonly<FieldTemplateProps>) {
+export default function FieldP2pServices(props: Readonly<FieldTemplateProps>) {
   const { formContext, onChange } = props;
-  const { sdxResourceServers, sdxServicesApprovedForClient, sdxServicesPendingForClient, formData, setFormData } =
+  const { p2pResourceServers, p2pServicesApprovedForClient, p2pServicesPendingForClient, p2pAccessState, formData } =
     formContext || {};
-  const normalizedSdxServices = Array.isArray(sdxResourceServers) ? sdxResourceServers : [];
-  const normalizedApprovedClientSdxServices =
-    sdxServicesApprovedForClient && typeof sdxServicesApprovedForClient === 'object'
-      ? (sdxServicesApprovedForClient as SDXAllowedAccessForClient)
-      : null;
-  const normalizedPendingClientSdxServices =
-    sdxServicesPendingForClient && typeof sdxServicesPendingForClient === 'object'
-      ? (sdxServicesPendingForClient as SDXAllowedAccessForClient)
-      : null;
-  const scopeReferences = useMemo(() => getScopeReferences(normalizedSdxServices), [normalizedSdxServices]);
+  const accessReady = (p2pAccessState ?? 'ready') === 'ready';
+  const normalizedP2pServices = useMemo<P2PResourceServer[]>(
+    () => asArray<P2PResourceServer>(p2pResourceServers),
+    [p2pResourceServers],
+  );
+  const normalizedApprovedClientP2pServices = useMemo(
+    () =>
+      p2pServicesApprovedForClient && typeof p2pServicesApprovedForClient === 'object'
+        ? (p2pServicesApprovedForClient as P2PAllowedAccessForClient)
+        : null,
+    [p2pServicesApprovedForClient],
+  );
+  const normalizedPendingClientP2pServices = useMemo(
+    () =>
+      p2pServicesPendingForClient && typeof p2pServicesPendingForClient === 'object'
+        ? (p2pServicesPendingForClient as P2PAllowedAccessForClient)
+        : null,
+    [p2pServicesPendingForClient],
+  );
+  const scopeReferences = useMemo(() => getScopeReferences(normalizedP2pServices), [normalizedP2pServices]);
   const { approvedScopeIds, pendingScopeIds } = useMemo(
     () =>
       getClientScopeState(
-        normalizedApprovedClientSdxServices,
-        normalizedPendingClientSdxServices,
-        normalizedSdxServices,
+        normalizedApprovedClientP2pServices,
+        normalizedPendingClientP2pServices,
+        normalizedP2pServices,
       ),
-    [normalizedApprovedClientSdxServices, normalizedPendingClientSdxServices, normalizedSdxServices],
+    [normalizedApprovedClientP2pServices, normalizedPendingClientP2pServices, normalizedP2pServices],
   );
   const defaultSelectedScopeIds = useMemo<SelectedScopesByTab>(
     () => ({
@@ -459,8 +473,8 @@ export default function FieldSdxServices(props: Readonly<FieldTemplateProps>) {
     [pendingScopeIds],
   );
   const persistedSelectedScopesByTab = useMemo(
-    () => restoreSelectedScopesByTab(formData?.sdxServices, requiredSelectedScopeIds, defaultSelectedScopeIds),
-    [formData?.sdxServices, requiredSelectedScopeIds, defaultSelectedScopeIds],
+    () => restoreSelectedScopesByTab(formData?.p2pServices, requiredSelectedScopeIds, defaultSelectedScopeIds),
+    [formData?.p2pServices, requiredSelectedScopeIds, defaultSelectedScopeIds],
   );
   const [activeTab, setActiveTab] = useState<EnvironmentKey>('non-production');
 
@@ -470,21 +484,33 @@ export default function FieldSdxServices(props: Readonly<FieldTemplateProps>) {
   }));
 
   useEffect(() => {
-    setSelectedScopesByTab((previous) => ({
-      'non-production': new Set<string>([
-        ...Array.from(previous['non-production'] ?? new Set<string>()),
-        ...Array.from(persistedSelectedScopesByTab['non-production']),
-        ...Array.from(requiredSelectedScopeIds['non-production']),
-      ]),
-      production: new Set<string>([
-        ...Array.from(previous.production ?? new Set<string>()),
-        ...Array.from(persistedSelectedScopesByTab.production),
-        ...Array.from(requiredSelectedScopeIds.production),
-      ]),
-    }));
+    // Keeps the same state when nothing new arrives, so writing the selection back cannot feed this effect.
+    setSelectedScopesByTab((previous) => {
+      const nonProduction = withScopes(
+        previous['non-production'],
+        persistedSelectedScopesByTab['non-production'],
+        requiredSelectedScopeIds['non-production'],
+      );
+      const production = withScopes(
+        previous.production,
+        persistedSelectedScopesByTab.production,
+        requiredSelectedScopeIds.production,
+      );
+      if (nonProduction === previous['non-production'] && production === previous.production) return previous;
+      return { 'non-production': nonProduction, production };
+    });
   }, [persistedSelectedScopesByTab, requiredSelectedScopeIds]);
 
+  // Only user changes are written back. Opening the stage must not rewrite or autosave the saved selection, and
+  // nothing is written before the catalog loads, since the payload keeps only the scopes the catalog offers.
+  const hasUserChangesRef = useRef(false);
+  const onChangeRef = useRef(onChange);
+  useEffect(() => {
+    onChangeRef.current = onChange;
+  });
+
   const onToggleScope = (tabKey: EnvironmentKey, scopeId: string) => {
+    hasUserChangesRef.current = true;
     setSelectedScopesByTab((previous) => {
       if (pendingScopeIds[tabKey].has(scopeId)) return previous;
       const currentSet = previous[tabKey] ?? new Set<string>();
@@ -501,6 +527,7 @@ export default function FieldSdxServices(props: Readonly<FieldTemplateProps>) {
   };
 
   const onToggleVersion = (tabKey: EnvironmentKey, scopeIds: string[]) => {
+    hasUserChangesRef.current = true;
     setSelectedScopesByTab((previous) => {
       const currentSet = previous[tabKey] ?? new Set<string>();
       const nextSet = new Set(currentSet);
@@ -520,6 +547,7 @@ export default function FieldSdxServices(props: Readonly<FieldTemplateProps>) {
   };
 
   const onClearTabScopes = (tabKey: EnvironmentKey) => {
+    hasUserChangesRef.current = true;
     setSelectedScopesByTab((previous) => ({
       ...previous,
       [tabKey]: new Set<string>(pendingScopeIds[tabKey]),
@@ -527,32 +555,24 @@ export default function FieldSdxServices(props: Readonly<FieldTemplateProps>) {
   };
 
   useEffect(() => {
-    const selectedResourceServers = buildSdxRequestPayloadFromSelectedScopes(
-      selectedScopesByTab,
-      normalizedSdxServices,
-    );
+    if (!accessReady || !hasUserChangesRef.current || normalizedP2pServices.length === 0) return;
 
-    const sdxServicesPayload: SdxServicesPayload = {
-      resourceServers: selectedResourceServers,
+    const p2pServicesPayload: P2pServicesPayload = {
+      resourceServers: buildP2pRequestPayloadFromSelectedScopes(selectedScopesByTab, normalizedP2pServices),
     };
-    if (typeof setFormData === 'function') {
-      setFormData((previousFormData: any) => ({
-        ...previousFormData,
-        sdxServices: sdxServicesPayload,
-      }));
-    }
+    onChangeRef.current?.(p2pServicesPayload);
+  }, [accessReady, selectedScopesByTab, normalizedP2pServices]);
 
-    if (typeof onChange === 'function') {
-      onChange(sdxServicesPayload);
-    }
-  }, [selectedScopesByTab, normalizedSdxServices, formData?.id, setFormData, onChange]);
-
-  const top = (
+  const top = !accessReady ? (
+    <AccessStatus role={p2pAccessState === 'failed' ? 'alert' : 'status'} data-testid="p2p-access-status">
+      {p2pAccessState === 'failed' ? P2P_ACCESS_FAILED_MESSAGE : P2P_ACCESS_LOADING_MESSAGE}
+    </AccessStatus>
+  ) : (
     <Tabs
       activeKey={activeTab}
       onChange={(key) => setActiveTab(key as EnvironmentKey)}
       items={tabItems(
-        normalizedSdxServices,
+        normalizedP2pServices,
         scopeReferences,
         pendingScopeIds,
         selectedScopesByTab,

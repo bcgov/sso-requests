@@ -20,7 +20,7 @@ import { Environment } from '@app/interfaces/types';
 import { Team, LoggedInUser } from '@app/interfaces/team';
 import { GetStandardSettingsResponse } from '@app/interfaces/api';
 import { hasAppPermission, appPermissions } from '@app/utils/authorize';
-import FieldSdxServices from '@app/form-components/FieldSdxServices';
+import FieldP2pServices from '@app/form-components/FieldP2pServices';
 
 interface Props {
   integration: Integration;
@@ -119,6 +119,9 @@ const getUISchema = ({
 
   // Only admins can use OTP.
   if (!hasAppPermission(session?.client_roles, appPermissions.ADD_RESTRICTED_IDPS)) idpHidden.push('otp');
+
+  // Only admins can use BCGOV IDIR.
+  if (!hasAppPermission(session?.client_roles, appPermissions.ADD_RESTRICTED_IDPS)) idpHidden.push('bcgovidir');
 
   // Disabling saml for DC integrations until appending pres_req_conf_id is figured out.
   if (formData?.protocol === 'saml') {
@@ -325,8 +328,8 @@ const getUISchema = ({
       'ui:widget': includeComment ? 'textarea' : 'hidden',
       'ui:label': includeComment,
     },
-    sdxServices: {
-      'ui:FieldTemplate': FieldSdxServices,
+    p2pServices: {
+      'ui:FieldTemplate': FieldP2pServices,
       'ui:label': false,
       'ui:options': {
         errorLocation: 'top',
@@ -353,7 +356,7 @@ const getUISchema = ({
         },
       },
     },
-    sdxEnabled: {
+    p2pEnabled: {
       'ui:widget': SwitchWidget,
     },
     bcgovUnitId: {

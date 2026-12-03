@@ -22,6 +22,7 @@ process.env.WORKFLOW_RETRY_BASE_DELAY_MS = '0';
 process.env.WORKFLOW_RETRY_MAX_DELAY_MS = '0';
 
 process.env.NEXT_PUBLIC_INCLUDE_BCGOVIDIR = 'true';
+process.env.NEXT_PUBLIC_INCLUDE_AZUREIDIR = 'true';
 
 beforeAll(async () => {
   await cleanUpDatabaseTables();

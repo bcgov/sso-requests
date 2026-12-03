@@ -334,6 +334,8 @@ const shownFields = [
   'prodOfflineAccessEnabled',
   'bcscPrivacyZone',
   'bcscAttributes',
+  'division',
+  'bcgovUnit',
   'testHomePageUri',
   'prodHomePageUri',
 ];

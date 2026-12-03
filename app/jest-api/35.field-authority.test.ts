@@ -99,10 +99,10 @@ describe('changedFields', () => {
     ]);
   });
 
-  it('keeps sdxServices, the one non-column an actor may set', () => {
-    expect(changedFields(applied, { sdxServices: { a: 1 } })).toEqual(['sdxServices']);
-    expect(Object.keys(actorPayload({ sdxServices: {}, status: 'x', nope: 1, projectName: 'p' }))).toEqual([
-      'sdxServices',
+  it('keeps p2pServices, the one non-column an actor may set', () => {
+    expect(changedFields(applied, { p2pServices: { a: 1 } })).toEqual(['p2pServices']);
+    expect(Object.keys(actorPayload({ p2pServices: {}, status: 'x', nope: 1, projectName: 'p' }))).toEqual([
+      'p2pServices',
       'projectName',
     ]);
   });
@@ -259,7 +259,10 @@ describe('field authority', () => {
       'not allowed to change: devIdps',
     );
     expect(authorizeChanges(applied, { devIdps: ['bcgovidir', 'bceidbasic'] }, teamAdmin, merged)).toEqual(['devIdps']);
-    expect(authorizeChanges({ ...applied, devIdps: ['otp'] }, { devIdps: ['bcgovidir'] }, teamAdmin, merged)).toEqual([
+    expect(() =>
+      authorizeChanges({ ...applied, devIdps: ['otp'] }, { devIdps: ['bcgovidir'] }, teamAdmin, merged),
+    ).toThrow('not allowed to change: devIdps');
+    expect(authorizeChanges({ ...applied, devIdps: ['otp'] }, { devIdps: ['bcgovidir'] }, admin, merged)).toEqual([
       'devIdps',
     ]);
     expect(authorizeChanges(applied, { devIdps: ['bcgovidir', 'githubpublic'] }, admin, merged)).toEqual(['devIdps']);

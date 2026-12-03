@@ -33,6 +33,14 @@ export type AuditDetailsMap = {
   'api-account-restore': None;
 
   'secret-rotate': None;
+  'entra-key-rotate': {
+    clientCount?: number;
+    cleanupFailures?: number;
+    previousProviderId?: string;
+    newProviderId?: string;
+    previousThumbprint?: string;
+    newThumbprint?: string;
+  };
   'credentials-view': None;
 
   'role-create': { roleName: string };
@@ -46,8 +54,9 @@ export type AuditDetailsMap = {
   'role-bulk-update': { add: string[]; remove: string[] };
   'role-replicate': { roleName: string; sourceIdp: string; targetIdp: string };
 
-  'sdx-request-create': { services: unknown };
-  'sdx-access-request-update': { status?: string; resourceServers?: unknown[] };
+  'p2p-request-create': { services: unknown };
+  'p2p-access-request-update': { status?: string; resourceServers?: unknown[] };
+  'p2p-access-revoke': { reason: 'p2p-disabled' | 'integration-deleted'; approved: unknown[]; pending: unknown[] };
 
   'team-create': { name: string };
   'team-update': { before?: Record<string, unknown>; after?: Record<string, unknown> };

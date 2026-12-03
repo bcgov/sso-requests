@@ -478,7 +478,7 @@ export const defaultStandardRealmSettings: StandardRealmSettings = {
 export const KEYCLOAK_TEAMS_CHANNEL_URL =
   'https://teams.microsoft.com/l/channel/19%3A35d0b3389e39479590ba45a19a67a3ba%40thread.tacv2/SSOKeycloak-howto?groupId=a80418da-c27b-406e-89ab-7695b61924d8&tenantId=6fdb5200-3d0d-4a8a-b036-d3685e359adc';
 
-export const SDX_ENVIRONMENTS = {
+export const P2P_ENVIRONMENTS = {
   sandbox: {
     production: 'apstst',
     'non-production': 'apsdev',
@@ -499,4 +499,4 @@ export const ENTRA_GRAPH_API_APPLICATION_ID = '00000003-0000-0000-c000-000000000
 
 // IdPs only an admin may add. Removing one, or keeping one that is already
 // there, is a plain edit.
-export const RESTRICTED_IDPS = ['githubpublic', 'otp'];
+export const RESTRICTED_IDPS = ['githubpublic', 'otp', 'bcgovidir'];

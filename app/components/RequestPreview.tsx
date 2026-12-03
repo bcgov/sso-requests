@@ -4,7 +4,7 @@ import { authTypeDisplay } from 'metadata/display';
 import { Team } from 'interfaces/team';
 import { idpMap } from 'helpers/meta';
 import { usesBcServicesCard } from '@app/helpers/integration';
-import SdxAccessPreview from './SDXAccessPreview';
+import P2pAccessPreview from './P2PAccessPreview';
 
 const Table = styled.table`
   font-size: unset;
@@ -193,10 +193,10 @@ function RequestPreview({ children, request, teams = [] }: Readonly<Props>) {
           {request.environments?.includes('prod') && (
             <FormattedList list={request.prodValidRedirectUris} title="Prod Redirect URIs:" testid="prod-uri" />
           )}
-          {request.sdxEnabled && request.sdxServices?.resourceServers && (
+          {request.p2pEnabled && request.p2pServices?.resourceServers && (
             <>
-              <SdxAccessPreview environment="non-production" resourceServers={request.sdxServices.resourceServers} />
-              <SdxAccessPreview environment="production" resourceServers={request.sdxServices.resourceServers} />
+              <P2pAccessPreview environment="non-production" resourceServers={request.p2pServices.resourceServers} />
+              <P2pAccessPreview environment="production" resourceServers={request.p2pServices.resourceServers} />
             </>
           )}
           {children}

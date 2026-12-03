@@ -7,7 +7,7 @@ import {
   SECONDARY_FONT_COLOR,
   TABLE_ACTIVE_BLUE,
 } from 'styles/theme';
-import { SDXResourceServer, SDXService, SDXServiceScope } from '@app/shared/interfaces';
+import { P2PResourceServer, P2PService, P2PServiceScope } from '@app/shared/interfaces';
 
 const OrganizationSection = styled.section`
   margin-bottom: 2.25rem;
@@ -34,26 +34,26 @@ const OrganizationSummary = styled.span`
   color: ${SECONDARY_BLUE};
 `;
 
-const SDXServiceGrid = styled.div`
+const P2PServiceGrid = styled.div`
   display: grid;
   gap: 1rem;
 `;
 
-const SDXServiceCard = styled.div`
+const P2PServiceCard = styled.div`
   border: 1px solid #d8d8d8;
   border-left: 3px solid ${SECONDARY_BLUE};
   padding: 1rem 1.125rem;
   background: #fff;
 `;
 
-const SDXServiceHeader = styled.div`
+const P2PServiceHeader = styled.div`
   display: flex;
   align-items: baseline;
   gap: 0.625rem;
   margin-bottom: 0.875rem;
 `;
 
-const SDXServiceName = styled.h4`
+const P2PServiceName = styled.h4`
   margin: 0;
   font-size: 1.125rem;
 `;
@@ -293,11 +293,11 @@ export type ScopeReference = {
 type ServiceGroup = {
   key: string;
   title: string;
-  services: SDXService[];
+  services: P2PService[];
 };
 
 type Props = Readonly<{
-  data: SDXResourceServer[];
+  data: P2PResourceServer[];
   scopeReferences: Record<string, ScopeReference>;
   pendingScopeIds: Set<string>;
   selectedScopes: Set<string>;
@@ -310,19 +310,19 @@ function asArray<T>(value: T[] | undefined | null): T[] {
   return Array.isArray(value) ? value : [];
 }
 
-function getScopeLabel(scope: SDXServiceScope | string): string {
+function getScopeLabel(scope: P2PServiceScope | string): string {
   return typeof scope === 'string' ? scope : scope.label;
 }
 
-function getServiceScopes(service: SDXService): Array<SDXServiceScope | string> {
-  return asArray<SDXServiceScope | string>(service?.scopes as Array<SDXServiceScope | string> | undefined | null);
+function getServiceScopes(service: P2PService): Array<P2PServiceScope | string> {
+  return asArray<P2PServiceScope | string>(service?.scopes as Array<P2PServiceScope | string> | undefined | null);
 }
 
-function getServiceKey(service: SDXService): string {
+function getServiceKey(service: P2PService): string {
   return service.name || 'unknown-service';
 }
 
-function getResourceServerKey(resourceServer: SDXResourceServer): string {
+function getResourceServerKey(resourceServer: P2PResourceServer): string {
   return resourceServer.id || resourceServer.name || resourceServer.organization || 'unknown-resource-server';
 }
 
@@ -330,7 +330,7 @@ function getScopeId(resourceServerKey: string, serviceKey: string, versionKey: s
   return [resourceServerKey, serviceKey, versionKey, scopeKey].join('###');
 }
 
-function getServiceScopeIds(resourceServer: SDXResourceServer, service: SDXService) {
+function getServiceScopeIds(resourceServer: P2PResourceServer, service: P2PService) {
   const resourceServerKey = getResourceServerKey(resourceServer);
   const serviceKey = getServiceKey(service);
   return getServiceScopes(service).map((scope) =>
@@ -338,7 +338,7 @@ function getServiceScopeIds(resourceServer: SDXResourceServer, service: SDXServi
   );
 }
 
-function getServiceGroups(resourceServer: SDXResourceServer): ServiceGroup[] {
+function getServiceGroups(resourceServer: P2PResourceServer): ServiceGroup[] {
   const groups = new Map<string, ServiceGroup>();
 
   asArray(resourceServer?.services).forEach((service) => {
@@ -360,7 +360,7 @@ function ScopeChipButton({
   onClick,
 }: Readonly<{
   id: string;
-  scope: SDXServiceScope;
+  scope: P2PServiceScope;
   disabled?: boolean;
   selected: boolean;
   onClick: () => void;
@@ -377,7 +377,7 @@ function ScopeChipButton({
   );
 }
 
-export default function SDXServicesSelector({
+export default function P2PServicesSelector({
   data,
   scopeReferences,
   pendingScopeIds,
@@ -440,19 +440,19 @@ export default function SDXServicesSelector({
               <OrganizationSummary>{selectedInOrganization} selected</OrganizationSummary>
             </OrganizationHeader>
 
-            <SDXServiceGrid>
+            <P2PServiceGrid>
               {getServiceGroups(resourceServer).map((group) => {
                 const apiScopeIds = group.services.flatMap((service) => getServiceScopeIds(resourceServer, service));
                 const selectedInApi = apiScopeIds.filter((scopeId) => selectedScopes.has(scopeId)).length;
 
                 return (
-                  <SDXServiceCard key={group.key}>
-                    <SDXServiceHeader>
-                      <SDXServiceName>{group.title}</SDXServiceName>
+                  <P2PServiceCard key={group.key}>
+                    <P2PServiceHeader>
+                      <P2PServiceName>{group.title}</P2PServiceName>
                       <ApiSummary>
                         {selectedInApi} of {apiScopeIds.length} scopes
                       </ApiSummary>
-                    </SDXServiceHeader>
+                    </P2PServiceHeader>
 
                     <VersionsGrid>
                       {group.services.map((service) => {
@@ -503,10 +503,10 @@ export default function SDXServicesSelector({
                         );
                       })}
                     </VersionsGrid>
-                  </SDXServiceCard>
+                  </P2PServiceCard>
                 );
               })}
-            </SDXServiceGrid>
+            </P2PServiceGrid>
           </OrganizationSection>
         );
       })}
