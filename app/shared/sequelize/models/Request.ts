@@ -438,7 +438,7 @@ const init = (sequelize: any, DataTypes: any) => {
         type: DataTypes.TEXT,
         allowNull: true,
       },
-      sdxEnabled: {
+      p2pEnabled: {
         type: DataTypes.BOOLEAN,
         allowNull: false,
         defaultValue: false,

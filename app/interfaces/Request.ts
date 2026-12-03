@@ -1,5 +1,5 @@
 import { Permission } from '@sso/authz';
-import { SDXAccessRequest } from '@app/shared/interfaces';
+import { P2PAccessRequest } from '@app/shared/interfaces';
 import type { Status } from './types';
 
 export type PrimaryEndUser = 'livingInBC' | 'businessInBC' | 'bcGovEmployees' | 'other';
@@ -102,8 +102,8 @@ export interface Integration {
   isAdmin?: boolean;
   confirmSocial?: boolean;
   socialApproved?: boolean;
-  sdxEnabled?: boolean;
-  sdxServices?: SDXAccessRequest | null;
+  p2pEnabled?: boolean;
+  p2pServices?: P2PAccessRequest | null;
   bcgovUnitId?: number;
   divisionId?: number;
   description?: string;

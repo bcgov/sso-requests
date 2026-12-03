@@ -148,38 +148,38 @@ export interface MsGraphUserResponse {
   value: MsGraphUserValue[];
 }
 
-export interface SDXServiceScope {
+export interface P2PServiceScope {
   label: string;
   description: string;
 }
 
-export interface SDXService {
+export interface P2PService {
   name: string;
   summary?: string;
   version: string;
-  scopes: SDXServiceScope[] | string[];
+  scopes: P2PServiceScope[] | string[];
   title?: string;
 }
 
-export interface SDXResourceServer {
+export interface P2PResourceServer {
   id: string;
   name?: string;
   organization?: string;
   description?: string;
-  services: SDXService[];
+  services: P2PService[];
   environment: string;
 }
 
-export interface SDXAccessRequest {
+export interface P2PAccessRequest {
   integrationId: number;
   requester?: { displayName: string; email: string };
   clientId: string;
   privacyZone: string;
   policyVersion: string;
-  resourceServers: SDXResourceServer[];
+  resourceServers: P2PResourceServer[];
 }
 
-export interface SDXAllowedAccessForClient {
+export interface P2PAllowedAccessForClient {
   clientId: string;
-  resourceServers: SDXResourceServer[];
+  resourceServers: P2PResourceServer[];
 }

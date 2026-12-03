@@ -4,7 +4,7 @@
 export const SYSTEM_ACTOR_IDS = [
   'stale-user-cleanup',
   'user-record-deduplication',
-  'sdx-callback',
+  'p2p-callback',
   // Every run of the workflow engine, whatever started it. The person who asked
   // for the change is the actor on the linked `requested` row.
   'workflow-engine',

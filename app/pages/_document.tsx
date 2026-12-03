@@ -1,9 +1,14 @@
 import Document, { Html, Head, Main, NextScript, DocumentContext, DocumentInitialProps } from 'next/document';
 import { ServerStyleSheet } from 'styled-components';
 
-export default class MyDocument extends Document {
-  static async getInitialProps(ctx: DocumentContext) {
-    const sheet = new ServerStyleSheet();
+interface DocumentProps extends DocumentInitialProps {
+  nonce?: string;
+}
+
+export default class MyDocument extends Document<DocumentProps> {
+  static async getInitialProps(ctx: DocumentContext): Promise<DocumentProps> {
+    const nonce = ctx.req?.headers['x-nonce'] as string | undefined;
+    const sheet = new ServerStyleSheet({ nonce });
     const originalRenderPage = ctx.renderPage;
 
     try {
@@ -18,19 +23,30 @@ export default class MyDocument extends Document {
       return {
         ...initialProps,
         styles: [initialProps.styles, sheet.getStyleElement()],
-      } as DocumentInitialProps;
+        nonce,
+      };
     } finally {
       sheet.seal();
     }
   }
 
   render() {
+    const { nonce } = this.props;
+    // Runs before any chunk so the CSP nonce reaches runtime-injected <style> tags:
+    // - styled-components (v6, and the v5 bundled by @button-inc/component-library) reads __webpack_nonce__.
+    // - Emotion (react-select) gets the nonce from the CacheProvider in _app (utils/emotion-cache.ts).
+    // - FontAwesome cannot nonce its injected <style>, so it is disabled; _app imports its CSS instead.
+    const bootstrap = `${
+      nonce ? `__webpack_nonce__=${JSON.stringify(nonce)};` : ''
+    }window.FontAwesomeConfig={autoAddCss:false};`;
     return (
       <Html lang="en">
-        <Head />
+        <Head nonce={nonce}>
+          <script nonce={nonce} dangerouslySetInnerHTML={{ __html: bootstrap }} />
+        </Head>
         <body>
           <Main />
-          <NextScript />
+          <NextScript nonce={nonce} />
         </body>
       </Html>
     );

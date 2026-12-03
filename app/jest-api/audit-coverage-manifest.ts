@@ -24,7 +24,7 @@ export const AUDIT_COVERAGE: Record<string, CoverageEntry> = {
   'GET /api/requests/[id]/resubmit': { actions: ['request-update'] },
   'GET /api/requests/[id]/logs': { actions: ['logs-download'] },
   'PUT /api/request-metadata': { actions: ['request-status-update'] },
-  'PUT /api/requests/[id]/sdx-allowed-access': { actions: ['sdx-access-request-update'] },
+  'PUT /api/requests/[id]/p2p-allowed-access': { actions: ['p2p-access-request-update'] },
   'POST /api/installation': { actions: ['credentials-view'] },
   'PUT /api/installation': { actions: ['secret-rotate'] },
 
@@ -80,6 +80,9 @@ export const AUDIT_COVERAGE: Record<string, CoverageEntry> = {
   'POST /api/chat': { unaudited: CHAT_PROXY },
   'DELETE /api/chat': { unaudited: CHAT_PROXY },
   'DELETE /api/chat/history': { unaudited: CHAT_PROXY },
+  'POST /api/chat/feedback': {
+    unaudited: 'Forwards a rating of an assistant answer to sso-rag, which stores it; no CSS resource changes.',
+  },
 
   // Writes made by scheduled jobs through GET
   'GET /api/processRequestQueue': {
