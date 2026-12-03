@@ -22,7 +22,7 @@ const getIdentityProviderList = (
   social: boolean = false,
   otp: boolean = false,
 ) => {
-  const idps = ['bcgovidir'];
+  const idps = ['azureidir'];
   if (bceid) idps.push('bceidbasic');
   if (bceidBusiness) idps.push('bceidbusiness');
   if (bceidBoth) idps.push('bceidboth');

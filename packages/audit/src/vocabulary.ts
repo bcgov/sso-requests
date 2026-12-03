@@ -27,6 +27,7 @@ export const AUDIT_ACTIONS = [
   // Secrets. `secret-rotate` is an inline operation; `credentials-view` is a
   // single strict row written before the secret is returned.
   'secret-rotate',
+  'entra-key-rotate',
   'credentials-view',
 
   // Client roles and their assignments. Inline operations.
@@ -41,9 +42,11 @@ export const AUDIT_ACTIONS = [
   'role-bulk-update',
   'role-replicate',
 
-  // SDX.
-  'sdx-request-create',
-  'sdx-access-request-update',
+  // P2P.
+  'p2p-request-create',
+  'p2p-access-request-update',
+  // Revokes all of an integration's P2P access, when P2P is turned off on it or it is deleted.
+  'p2p-access-revoke',
 
   // Teams.
   'team-create',
@@ -94,6 +97,10 @@ export const LEGACY_AUDIT_ACTIONS = [
   'organization-team-left',
   'organization-consent-updated',
   'organization-overrides-updated',
+  // SDX was renamed P2P. The rename migration rewrites existing rows; these cover any an older pod writes while
+  // a release rolls out.
+  'sdx-request-create',
+  'sdx-access-request-update',
 ] as const;
 
 export type LegacyAuditAction = typeof LEGACY_AUDIT_ACTIONS[number];

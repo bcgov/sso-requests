@@ -124,8 +124,8 @@ function IntegrationList({ setIntegration, setIntegrationCount, alert }: Readonl
   const [activeIntegrationId, setActiveIntegrationId] = useState<number | undefined>(
     (integr && Number(integr)) || undefined,
   );
-  const handleNewIntegrationClick = () => {
-    void router.push('/request');
+  const handleNewIntegrationClick = async () => {
+    await router.push('/request');
   };
 
   const updateActiveIntegration = (integration: Integration) => {
@@ -223,14 +223,14 @@ function IntegrationList({ setIntegration, setIntegrationCount, alert }: Readonl
             <div style={{ display: 'flex', justifyContent: 'right', columnGap: '0.5rem' }}>
               <ActionButtons
                 request={request as Integration}
-                onDelete={(_: any, error: AxiosError | null) => {
+                onDelete={async (_: any, error: AxiosError | null) => {
                   if (error) {
                     alert.show({
                       variant: 'danger',
                       content: `Failed to delete integration ${props.row.original.projectName}.`,
                     });
                   } else {
-                    void loadIntegrations();
+                    await loadIntegrations();
                   }
                   setIntegration(null);
                 }}

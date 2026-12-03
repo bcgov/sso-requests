@@ -174,7 +174,7 @@ describe('integration validations', () => {
         true,
       );
       expect(changeIdpRes.status).toEqual(422);
-      const addNewIdp = ['bcgovidir', 'bceidbasic', 'githubbcgov'];
+      const addNewIdp = ['azureidir', 'bceidbasic', 'githubbcgov'];
       // Clearing the flag needs the approver's permission in either direction; the whole update
       // is refused naming the flag rather than the flag being silently kept.
       const unapproveIdpRes = await updateIntegration(
@@ -218,7 +218,7 @@ describe('integration validations', () => {
       );
       expect(approvedRes.status).toEqual(200);
       githubIntegration = approvedRes.body;
-      const changeGithubIdp = ['bcgovidir', 'githubpublic'];
+      const changeGithubIdp = ['azureidir', 'githubpublic'];
       createMockAuth(TEAM_ADMIN_IDIR_USERID_01, TEAM_ADMIN_IDIR_EMAIL_01);
       const changeIdpRes = await updateIntegration(
         {
@@ -230,7 +230,7 @@ describe('integration validations', () => {
         true,
       );
       expect(changeIdpRes.status).toEqual(422);
-      const addNewIdp = ['bcgovidir', 'githubbcgov', 'bceidbasic'];
+      const addNewIdp = ['azureidir', 'githubbcgov', 'bceidbasic'];
       const unapproveIdpRes = await updateIntegration(
         {
           ...getUpdateIntegrationData({ integration: githubIntegration }),

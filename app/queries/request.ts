@@ -62,6 +62,10 @@ export const getIntegrationById = async (
   });
 };
 
+/** Whether the integration exists but has been deleted. */
+export const isArchivedIntegration = async (integrationId: number) =>
+  (await models.request.count({ where: { id: integrationId, apiServiceAccount: false, archived: true } })) > 0;
+
 export const getIntegrationByIdAndTeam = (integrationId: number, teamId: number, options = RAW_QUERY_OPTIONS) => {
   return models.request.findOne({
     where: { id: integrationId, teamId, apiServiceAccount: false, archived: false },

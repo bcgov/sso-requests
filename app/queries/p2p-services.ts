@@ -1,20 +1,20 @@
 import { models } from '@app/shared/sequelize/models/models';
 import type { Transaction } from 'sequelize';
-import { SDXAccessRequest } from '@app/shared/interfaces';
+import { P2PAccessRequest } from '@app/shared/interfaces';
 
-export const createSdxAccessRequest = async (
-  submissionId: number,
+export const createP2pAccessRequest = async (
+  submissionId: string,
   userDisplayName: string,
   requestId: number,
-  sdxRequestData: SDXAccessRequest,
+  p2pRequestData: P2PAccessRequest,
   transaction?: Transaction,
 ) => {
-  return await models.SdxRequest.create(
+  return await models.P2pRequest.create(
     {
       request_id: requestId,
       submission_id: submissionId,
       requester: userDisplayName,
-      access_request: sdxRequestData,
+      access_request: p2pRequestData,
     },
     { transaction },
   );

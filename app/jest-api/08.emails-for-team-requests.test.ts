@@ -97,7 +97,7 @@ describe('integration email updates for teams', () => {
       // Expecting 5 recipients as all the team members are added
       expect(emailList[0].to.length).toEqual(5);
       expect(emailList[0].to).toContain(TEAM_ADMIN_IDIR_EMAIL_01);
-      expect(emailList[0].cc).toEqual([WAM_EMAIL_ADDRESS]);
+      expect(emailList[0].cc).toEqual([]);
     });
 
     it('should render the expected template after approval of service account', async () => {
@@ -127,7 +127,7 @@ describe('integration email updates for teams', () => {
       // Expecting 5 recipients as all the team members are added
       expect(emailList[0].to.length).toEqual(5);
       expect(emailList[0].to).toContain(TEAM_ADMIN_IDIR_EMAIL_01);
-      expect(emailList[0].cc).toEqual([WAM_EMAIL_ADDRESS]);
+      expect(emailList[0].cc).toEqual([]);
     });
 
     it('should render the expected template after applying approved bceid integration in non prod', async () => {
@@ -342,7 +342,7 @@ describe('integration email updates for teams', () => {
       let updateIntegrationRes = await updateIntegration(
         getUpdateIntegrationData({
           integration,
-          identityProviders: ['bcgovidir', 'bceidbasic'],
+          identityProviders: ['azureidir', 'bceidbasic'],
         }),
         true,
       );

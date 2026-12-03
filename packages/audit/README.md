@@ -18,7 +18,7 @@ path it came through.
 `event_code` holds an action (`role-assign`, `team-create`, …) and `outcome`
 holds `requested | success | failure | superseded`. A change that only touches
 the database writes one `success` row. A change that calls an outside system
-(Keycloak, SDX) writes `requested` first and a terminal outcome after, as
+(Keycloak, P2P) writes `requested` first and a terminal outcome after, as
 separate rows sharing an `operation_id`. Rows are never updated or deleted; the
 writer has no way to.
 
@@ -40,7 +40,7 @@ In the app, `withApiLogging` opens the context with the request's `reqId` and
 `authenticate` sets the user with `setCurrentActor`. In the api, the
 `requestLogging` middleware opens it and the auth middleware runs the rest of
 the request under the API account with `withActor`. Routes called by cron or by
-SDX wrap their work in `withActor(systemActor(...))`.
+P2P wrap their work in `withActor(systemActor(...))`.
 
 ## Writing
 

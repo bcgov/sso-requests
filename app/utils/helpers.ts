@@ -265,6 +265,8 @@ export const transformErrors = (errors: any) => {
     } else if (error.property.includes('bcgovUnitId') || error.property.includes('divisionId')) {
       if (error.message === 'must be number') error.message = '';
       if (error.message === 'must be equal to one of the allowed values') error.message = '';
+    } else if (error.property.includes('p2pServices')) {
+      if (error.message === 'must be object') error.message = '';
     }
 
     return error;
@@ -577,14 +579,23 @@ export const normalizeRequest = (data: Integration, isMerged: boolean) => {
 
   if (data?.usesTeam === true) data.projectLead = false;
 
-  if (!data?.sdxEnabled) delete data.sdxServices;
+  if (!data?.p2pEnabled) delete data.p2pServices;
 
   return data;
 };
 
 const isEmptyValue = (value: any) => value === null || value === undefined || value === '';
 
-export const getDifferences = (newData: any, originalData: Integration) => {
+type DifferenceDisplay = {
+  fieldName: string;
+  values: Record<string, string>;
+};
+
+export const getDifferences = (
+  newData: any,
+  originalData: Integration,
+  display?: Record<string, DifferenceDisplay>,
+) => {
   newData = canonicalizeArrayFields(newData);
   originalData = canonicalizeArrayFields(originalData);
   if (newData.usesTeam === true) newData.teamId = parseInt(newData.teamId);
@@ -593,7 +604,19 @@ export const getDifferences = (newData: any, originalData: Integration) => {
   const meaningful = changes?.filter(
     (change: any) => change.kind === 'A' || !(isEmptyValue(change.lhs) && isEmptyValue(change.rhs)),
   );
-  return meaningful?.length ? meaningful : undefined;
+  const readable = meaningful?.map((change: any) => {
+    const fieldName = change.path?.[0];
+    const fieldDisplay = display?.[fieldName];
+    if (!fieldDisplay) return change;
+
+    return {
+      ...change,
+      path: [fieldDisplay.fieldName, ...change.path.slice(1)],
+      lhs: isEmptyValue(change.lhs) ? change.lhs : fieldDisplay.values[String(change.lhs)] ?? change.lhs,
+      rhs: isEmptyValue(change.rhs) ? change.rhs : fieldDisplay.values[String(change.rhs)] ?? change.rhs,
+    };
+  });
+  return readable?.length ? readable : undefined;
 };
 
 export const isAdmin = (session: Session) => session?.client_roles?.includes('sso-admin');

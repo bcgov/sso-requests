@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useContext } from 'react';
+import { useState, useEffect, useCallback, useContext, useRef } from 'react';
 import { useRouter } from 'next/router';
 import styled from 'styled-components';
 import { isNil, throttle, padStart, difference, trim } from 'lodash';
@@ -9,6 +9,7 @@ import FormButtons from 'form-components/FormButtons';
 import FieldTemplate from 'form-components/FieldTemplate';
 import ArrayFieldTemplate from 'form-components/ArrayFieldTemplate';
 import CenteredModal from 'components/CenteredModal';
+import P2pRevokeAccessModal, { P2pRevokeAccessState } from 'components/P2pRevokeAccessModal';
 import { validateForm, customValidate } from 'utils/validate';
 import {
   checkBceidBoth,
@@ -45,8 +46,14 @@ import { fetchDefaultSessionSettings } from '@app/services/keycloak';
 import { GetStandardSettingsResponse } from '@app/interfaces/api';
 import { hasAppPermission, appPermissions } from '@app/utils/authorize';
 import Link from '@app/components/Link';
-import { listSdxResourceServers, getSdxAllowedAccessForClient, getSdxSubsytemStatus } from '@app/services/sdx-services';
-import { SDXResourceServer, SDXAllowedAccessForClient, SDXService } from '@app/shared/interfaces';
+import { listP2pResourceServers, getP2pAllowedAccessForClient, getP2pSubsytemStatus } from '@app/services/p2p-services';
+import { P2pAccessState } from 'form-components/FieldP2pServices';
+import {
+  P2PResourceServer,
+  P2PAllowedAccessForClient,
+  P2PAccessRequest,
+  P2PServiceScope,
+} from '@app/shared/interfaces';
 import { listBcgovUnits } from '@app/services/bcgov-unit';
 import { listDivisions } from '@app/services/division';
 
@@ -140,9 +147,45 @@ const trimFormData = (formData: any, { dropEmptyRedirectUris = false } = {}) => 
 
 const preserveCrossStageFields = (nextFormData: any, previousFormData: any) => ({
   ...nextFormData,
-  // Keep SDX selections when the active schema/stage does not emit this field.
-  sdxServices: nextFormData?.sdxServices ?? previousFormData?.sdxServices,
+  // Keep P2P selections when the active schema/stage does not emit this field.
+  p2pServices: nextFormData?.p2pServices ?? previousFormData?.p2pServices,
 });
+
+/** Fills in the name of allowed P2P access from the catalog. Tolerates partial data. */
+const withCatalogNames = (resourceServers: P2PResourceServer[], catalog: P2PResourceServer[]) =>
+  resourceServers.map((resourceServer) => {
+    const catalogResourceServer = catalog.find(
+      (server) => server.id === resourceServer.id && server.environment === resourceServer.environment,
+    );
+    return { ...resourceServer, name: catalogResourceServer?.name || resourceServer.name };
+  });
+
+const scopeLabel = (scope: P2PServiceScope | string) => (typeof scope === 'string' ? scope : scope?.label);
+
+/** Adds every scope of `additions` that `selection` lacks, without dropping or duplicating any selected scope. */
+const mergeP2pResourceServers = (selection: P2PResourceServer[], additions: P2PResourceServer[]) => {
+  const merged: P2PResourceServer[] = [];
+  [...selection, ...additions].forEach((resourceServer) => {
+    let entry = merged.find(
+      (candidate) => candidate.id === resourceServer.id && candidate.environment === resourceServer.environment,
+    );
+    if (!entry) {
+      entry = { ...resourceServer, services: [] };
+      merged.push(entry);
+    }
+    (Array.isArray(resourceServer.services) ? resourceServer.services : []).forEach((service) => {
+      const labels = (Array.isArray(service.scopes) ? (service.scopes as Array<P2PServiceScope | string>) : [])
+        .map(scopeLabel)
+        .filter(Boolean);
+      const existing = entry!.services.find(
+        (candidate) => candidate.name === service.name && candidate.version === service.version,
+      );
+      if (!existing) entry!.services.push({ ...service, scopes: Array.from(new Set(labels)) });
+      else existing.scopes = Array.from(new Set([...(existing.scopes as string[]), ...labels]));
+    });
+  });
+  return merged;
+};
 
 interface Props {
   currentUser: LoggedInUser | null;
@@ -157,7 +200,7 @@ function FormTemplate({ currentUser, request, alert }: Props) {
   const [formData, setFormData] = useState({
     ...(request || {}),
     isAdmin: currentUser?.isAdmin || false,
-    sdxServices: request?.sdxServices ?? null,
+    p2pServices: request?.p2pServices ?? null,
   } as Integration);
   const [formStage, setFormStage] = useState(stage);
   const [loading, setLoading] = useState(false);
@@ -172,15 +215,26 @@ function FormTemplate({ currentUser, request, alert }: Props) {
   const [bcscPrivacyZones, setBcscPrivacyZones] = useState<BcscPrivacyZone[]>(defaultBcscPrivacyZones());
   const [bcscAttributes, setBcscAttributes] = useState<BcscAttribute[]>(defaultBcscAttributes());
   const [openSubmissionModal, setOpenSubmissionModal] = useState(false);
+  const [p2pRevoke, setP2pRevoke] = useState<{
+    open: boolean;
+    state: P2pRevokeAccessState;
+    approved: P2PResourceServer[];
+    pending: P2PResourceServer[];
+  }>({ open: false, state: 'loading', approved: [], pending: [] });
   const [defaultSessionSettings, setDefaultSessionSettings] = useState<GetStandardSettingsResponse>({
     dev: defaultStandardRealmSettings,
     test: defaultStandardRealmSettings,
     prod: defaultStandardRealmSettings,
   });
   const [bcscExcluded, setBcscExcluded] = useState(false);
-  const [sdxResourceServers, setSdxResourceServers] = useState<SDXResourceServer[]>([]);
-  const [sdxServicesApprovedForClient, setSdxServicesApprovedForClient] = useState<SDXAllowedAccessForClient | []>([]);
-  const [sdxServicesPendingForClient, setSdxServicesPendingForClient] = useState<SDXAllowedAccessForClient | []>([]);
+  const [p2pResourceServers, setP2pResourceServers] = useState<P2PResourceServer[]>([]);
+  const [p2pServicesApprovedForClient, setP2pServicesApprovedForClient] = useState<P2PAllowedAccessForClient | []>([]);
+  const [p2pServicesPendingForClient, setP2pServicesPendingForClient] = useState<P2PAllowedAccessForClient | []>([]);
+  const [p2pAccessState, setP2pAccessState] = useState<P2pAccessState>(
+    process.env.NEXT_PUBLIC_INCLUDE_P2P_SERVICES === 'true' && request?.p2pEnabled && request?.status === 'applied'
+      ? 'loading'
+      : 'ready',
+  );
   const [bcgovUnits, setBcgovUnits] = useState<BcgovUnit[]>([]);
   const [divisions, setDivisions] = useState<Division[]>([]);
 
@@ -188,6 +242,8 @@ function FormTemplate({ currentUser, request, alert }: Props) {
 
   const isNew = isNil(request?.id);
   const isApplied = request?.status === 'applied';
+  // Submitted at least once, so it may hold P2P access or pending requests whatever its status now.
+  const wasSubmitted = !isNew && request?.status !== 'draft';
   const canReassignTeam = isNew || request?.permissions?.includes('integrations:reassign-team');
   //const isAdmin = currentUser?.isAdmin || false;
 
@@ -195,6 +251,9 @@ function FormTemplate({ currentUser, request, alert }: Props) {
   const isLastStage = formStage === schemas.length - 1;
   const isFirstStage = formStage === 0;
   const schema = schemas[formStage] || {};
+  // Applied integrations validate every stage as it is shown, since those stages start out filled in. The P2P
+  // stage starts empty when P2P is newly enabled, so like a draft it is only validated once the user moves on.
+  const liveValidate = visited[formStage] || (isApplied && !schema.properties?.p2pServices);
 
   const throttleUpdate = useCallback(
     throttle(
@@ -254,13 +313,6 @@ function FormTemplate({ currentUser, request, alert }: Props) {
     }
     // Reset additionalRoleAttribute when no role-assignable IDPs are selected
 
-    setFormData(processed);
-
-    // If the form is applied and SDX is being enabled, load the SDX services for the client.
-    if (isApplied && !formData?.sdxEnabled && newData?.sdxEnabled) {
-      loadSdxResources(true);
-    }
-
     if (newData.bcgovUnitId === 0) {
       processed.bcgovUnitId = null;
       processed.divisionId = null;
@@ -270,7 +322,68 @@ function FormTemplate({ currentUser, request, alert }: Props) {
       processed.divisionId = null;
     }
 
-    throttleUpdate(processed);
+    setFormData(processed);
+
+    // Turning P2P off on a submitted integration that has P2P access revokes that access, so the user confirms it; a
+    // cancel puts the form back as it was.
+    if (wasSubmitted && request?.p2pEnabled && formData?.p2pEnabled && !newData?.p2pEnabled) {
+      void confirmP2pDisable(formData);
+    }
+
+    // If the form is applied and P2P is being enabled, load the P2P services for the client.
+    if (isApplied && !formData?.p2pEnabled && newData?.p2pEnabled) {
+      void loadP2pResources(true);
+    }
+
+    void throttleUpdate(processed);
+  };
+
+  // The form as it was before P2P was turned off, restored if the user cancels.
+  const p2pDisableRef = useRef<{ previousFormData: Integration; loadId: number } | null>(null);
+  // Never reset, so a lookup the user cancelled can't be mistaken for a later one.
+  const p2pDisableLoadCount = useRef(0);
+
+  const closeP2pRevoke = () => {
+    p2pDisableRef.current = null;
+    setP2pRevoke((previous) => ({ ...previous, open: false }));
+  };
+
+  const keepP2pDisabled = closeP2pRevoke;
+
+  const cancelP2pDisable = () => {
+    const previousFormData = p2pDisableRef.current?.previousFormData;
+    closeP2pRevoke();
+    if (previousFormData) setFormData(previousFormData);
+  };
+
+  /** Lists the integration's current P2P access; with none, P2P stays off without asking. */
+  const confirmP2pDisable = async (previousFormData: Integration) => {
+    const loadId = ++p2pDisableLoadCount.current;
+    p2pDisableRef.current = { previousFormData, loadId };
+    setP2pRevoke({ open: true, state: 'loading', approved: [], pending: [] });
+
+    const [[approved, approvedErr], [pending, pendingErr]] = await Promise.all([
+      getP2pAllowedAccessForClient({} as any, request?.id!, 'approved'),
+      getP2pAllowedAccessForClient({} as any, request?.id!, 'pending'),
+    ]);
+    if (p2pDisableRef.current?.loadId !== loadId) return;
+
+    if (approvedErr || pendingErr || !approved || !pending) {
+      console.error('Failed to load the P2P access of the integration', approvedErr || pendingErr);
+      setP2pRevoke({ open: true, state: 'failed', approved: [], pending: [] });
+      return;
+    }
+
+    const approvedServers = approved.resourceServers || [];
+    const pendingServers = pending.resourceServers || [];
+    const hasScopes = (servers: P2PResourceServer[]) =>
+      servers.some((server) => (server.services || []).some((service) => service.scopes?.length));
+
+    if (!hasScopes(approvedServers) && !hasScopes(pendingServers)) {
+      keepP2pDisabled();
+      return;
+    }
+    setP2pRevoke({ open: true, state: 'ready', approved: approvedServers, pending: pendingServers });
   };
 
   const loadTeams = async () => {
@@ -329,7 +442,8 @@ function FormTemplate({ currentUser, request, alert }: Props) {
   };
 
   const isBcscExcluded = async () => {
-    const [bcscExcluded] = await isRequestBcscExcluded(request?.id!);
+    if (isNil(request?.id)) return;
+    const [bcscExcluded] = await isRequestBcscExcluded(request.id);
     setBcscExcluded(!!bcscExcluded);
   };
 
@@ -341,8 +455,8 @@ function FormTemplate({ currentUser, request, alert }: Props) {
         content: 'Failed to load BC Gov units. Please refresh.',
       });
     } else {
-      const sortedBcgovUnits = bcgovUnits?.sort((a, b) => a.name.localeCompare(b.name))!;
-      setBcgovUnits(sortedBcgovUnits || []);
+      bcgovUnits?.sort((a, b) => a.name.localeCompare(b.name))!;
+      setBcgovUnits(bcgovUnits || []);
     }
   };
 
@@ -354,57 +468,94 @@ function FormTemplate({ currentUser, request, alert }: Props) {
         content: 'Failed to load divisions. Please refresh.',
       });
     } else {
-      const sortedDivisions = divisions?.sort((a, b) => a.name.localeCompare(b.name))!;
-      setDivisions(sortedDivisions || []);
+      divisions?.sort((a, b) => a.name.localeCompare(b.name));
+      setDivisions(divisions || []);
     }
   };
 
-  const loadSdxResources = async (loadClientAccess = formData?.sdxEnabled && formData?.status === 'applied') => {
-    const [resourceServers] = await listSdxResourceServers({} as any);
-    setSdxResourceServers(resourceServers || []);
+  const p2pLoadRef = useRef(0);
 
-    if (loadClientAccess) {
-      const [data] = await getSdxSubsytemStatus(request?.id!);
+  const showP2pLoadError = (content: string) =>
+    alert.show({ variant: 'danger', fadeOut: 10000, closable: true, content });
 
-      if (data?.status === 'registered') {
-        const [approved] = await getSdxAllowedAccessForClient({} as any, request?.id!, 'approved');
-        setSdxServicesApprovedForClient(approved || []);
+  const loadP2pResources = async (loadClientAccess = formData?.p2pEnabled && formData?.status === 'applied') => {
+    // Only the latest load applies its results, so an earlier, slower one cannot overwrite them.
+    const loadId = ++p2pLoadRef.current;
+    const isLatestLoad = () => loadId === p2pLoadRef.current;
+    const accessLoadError = 'Failed to load the current P2P access of this integration. Please reload the page.';
+    setP2pAccessState(loadClientAccess ? 'loading' : 'ready');
 
-        const [pending] = await getSdxAllowedAccessForClient({} as any, request?.id!, 'pending');
-        setSdxServicesPendingForClient(pending || []);
-
-        const currApprovedAndPending = [approved, pending].map((access) => ({
-          ...access,
-          resourceServers: access.resourceServers.map((resourceServer: SDXResourceServer) => {
-            const catalogResourceServer = resourceServers.find(
-              (server: SDXResourceServer) => server.id === resourceServer.id,
-            );
-            return {
-              ...resourceServer,
-              services: resourceServer.services.map((service) => {
-                const catalogService = catalogResourceServer?.services.find(
-                  (candidate: SDXService) =>
-                    candidate.name === service.name && (!service.version || candidate.version === service.version),
-                );
-                return {
-                  ...service,
-                  version: service.version || catalogService?.version || '',
-                };
-              }),
-              name: catalogResourceServer?.name || resourceServer.name,
-            };
-          }),
-        }));
-
-        if (!formData?.sdxServices) {
-          setFormData((previousFormData) => ({
-            ...previousFormData,
-            sdxServices: {
-              resourceServers: [...currApprovedAndPending.flatMap((rs) => rs.resourceServers)],
-            } as any,
-          }));
-        }
+    // Runs from effects and event handlers, so nothing may escape as an unhandled rejection.
+    try {
+      const [resourceServers, resourceServersErr] = await listP2pResourceServers({} as any);
+      if (!isLatestLoad()) return;
+      if (resourceServersErr) {
+        console.error('Failed to load the P2P services', resourceServersErr);
+        showP2pLoadError('Failed to load the P2P services. Please reload the page.');
       }
+      const catalog: P2PResourceServer[] = Array.isArray(resourceServers) ? resourceServers : [];
+      setP2pResourceServers(catalog);
+
+      if (!loadClientAccess) return;
+
+      const [data, statusErr] = await getP2pSubsytemStatus(request?.id!);
+      if (!isLatestLoad()) return;
+      // Without the status it is unknown whether there is approved access to keep, so this fails like the access load.
+      if (statusErr || typeof data?.status !== 'string' || data.status.trim() === '') {
+        console.error(
+          'Failed to load the P2P subsystem status',
+          statusErr || new Error('Invalid P2P subsystem status response'),
+        );
+        showP2pLoadError(accessLoadError);
+        setP2pAccessState('failed');
+        return;
+      }
+      if (data?.status !== 'registered') {
+        setP2pAccessState('ready');
+        return;
+      }
+
+      const [[approved, approvedErr], [pending, pendingErr]] = await Promise.all([
+        getP2pAllowedAccessForClient({} as any, request?.id!, 'approved'),
+        getP2pAllowedAccessForClient({} as any, request?.id!, 'pending'),
+      ]);
+      if (!isLatestLoad()) return;
+
+      // Without the current access the selection would start without the approved scopes, and submitting it would
+      // revoke them, so the selection stays locked and the user is told to reload.
+      if (approvedErr || pendingErr || !approved || !pending) {
+        console.error('Failed to load the P2P access of the integration', approvedErr || pendingErr);
+        showP2pLoadError(accessLoadError);
+        setP2pAccessState('failed');
+        return;
+      }
+
+      setP2pServicesApprovedForClient(approved);
+      setP2pServicesPendingForClient(pending);
+
+      const currentAccess = [approved, pending].flatMap((access) =>
+        withCatalogNames(access.resourceServers || [], catalog),
+      );
+      // The saved selection may predate access approved since, so the current access is added to it rather than
+      // replaced by it or ignored.
+      setFormData((previousFormData) => {
+        // Older integrations may hold the selection as a bare array of resource servers.
+        const previous = previousFormData?.p2pServices as P2PAccessRequest | P2PResourceServer[] | null | undefined;
+        const selection = Array.isArray(previous) ? previous : previous?.resourceServers ?? [];
+        return {
+          ...previousFormData,
+          p2pServices: {
+            ...(Array.isArray(previous) ? {} : previous),
+            resourceServers: mergeP2pResourceServers(selection, currentAccess),
+          },
+        } as Integration;
+      });
+      setP2pAccessState('ready');
+    } catch (err) {
+      if (!isLatestLoad()) return;
+      console.error('Failed to load the P2P services', err);
+      showP2pLoadError(loadClientAccess ? accessLoadError : 'Failed to load the P2P services. Please reload the page.');
+      if (loadClientAccess) setP2pAccessState('failed');
     }
   };
 
@@ -416,7 +567,7 @@ function FormTemplate({ currentUser, request, alert }: Props) {
     isBcscExcluded();
     loadBcgovUnits();
     loadDivisions();
-    if (process.env.NEXT_PUBLIC_INCLUDE_SDX_SERVICES === 'true') loadSdxResources();
+    if (process.env.NEXT_PUBLIC_INCLUDE_P2P_SERVICES === 'true') loadP2pResources();
   }, []);
 
   // Clear other details when other is unselected
@@ -514,7 +665,23 @@ function FormTemplate({ currentUser, request, alert }: Props) {
     setLoading(false);
   };
 
+  // Until the current P2P access has loaded, the selection may lack approved scopes that submitting would revoke.
+  const p2pSubmissionBlocked = () => {
+    if (!formData.p2pEnabled || p2pAccessState === 'ready') return false;
+    alert.show({
+      variant: 'danger',
+      fadeOut: 10000,
+      closable: true,
+      content:
+        p2pAccessState === 'loading'
+          ? 'The current P2P access of this integration is still loading. Please try again in a moment.'
+          : 'Failed to load the current P2P access of this integration. Please reload the page.',
+    });
+    return true;
+  };
+
   const handleSubmit = async () => {
+    if (p2pSubmissionBlocked()) return;
     try {
       const [data, err] = await updateRequest(formData, true);
 
@@ -533,7 +700,7 @@ function FormTemplate({ currentUser, request, alert }: Props) {
           content: `Request ID:${padStart(String(formData.id), 8, '0')} is successfully submitted!`,
         });
 
-        router.push({
+        await router.push({
           pathname: hasAppPermission(currentUser?.client_roles || [], appPermissions.VIEW_ADMIN_DASHBOARD)
             ? '/admin-dashboard'
             : '/my-dashboard',
@@ -563,6 +730,7 @@ function FormTemplate({ currentUser, request, alert }: Props) {
   };
 
   const openConfirmModal = () => {
+    if (p2pSubmissionBlocked()) return;
     const formErrors = validateForm(formData, schemas);
     if (Object.keys(formErrors).length > 0) {
       alert.show({
@@ -616,6 +784,8 @@ function FormTemplate({ currentUser, request, alert }: Props) {
         </Description>
       </HeaderContainer>
       <Form
+        // A fresh form per stage, so validation run on one stage cannot leave errors on another.
+        key={formStage}
         schema={schema}
         uiSchema={uiSchema}
         onChange={handleChange}
@@ -628,12 +798,13 @@ function FormTemplate({ currentUser, request, alert }: Props) {
           loadTeams,
           canReassignTeam,
           bcscPrivacyZones,
-          sdxResourceServers,
-          sdxServicesApprovedForClient,
-          sdxServicesPendingForClient,
+          p2pResourceServers,
+          p2pServicesApprovedForClient,
+          p2pServicesPendingForClient,
+          p2pAccessState,
         }}
         templates={{ FieldTemplate, ArrayFieldTemplate }}
-        liveValidate={visited[formStage] || isApplied}
+        liveValidate={liveValidate}
         customValidate={customValidate}
         validator={validator}
       >
@@ -668,6 +839,15 @@ function FormTemplate({ currentUser, request, alert }: Props) {
         }
         title="Submitting Request"
         onConfirm={handleSubmit}
+      />
+      <P2pRevokeAccessModal
+        openModal={p2pRevoke.open}
+        state={p2pRevoke.state}
+        approved={p2pRevoke.approved}
+        pending={p2pRevoke.pending}
+        catalog={p2pResourceServers}
+        onConfirm={keepP2pDisabled}
+        handleClose={cancelP2pDisable}
       />
     </>
   );

@@ -257,11 +257,23 @@ export const listUserRoles = async (
  */
 export const resolveUserRoleMappingTarget = async (
   integration: Integration,
-  { environment, username, roleNames }: { environment: string; username: string; roleNames: string[] },
+  {
+    environment,
+    username,
+    roleNames,
+    allowInactiveIdp = false,
+  }: {
+    environment: string;
+    username: string;
+    roleNames: string[];
+    allowInactiveIdp?: boolean;
+  },
 ) => {
   if (!checkIfUserIsServiceAccount(username)) {
     const idp = username.split('@')[1];
-    if (!integration?.devIdps?.includes(idp)) throw new createHttpError.BadRequest(`invalid idp ${idp}`);
+    if (!allowInactiveIdp && !integration?.devIdps?.includes(idp)) {
+      throw new createHttpError.BadRequest(`invalid idp ${idp}`);
+    }
   }
 
   const { kcAdminClient } = await getAdminClient({ serviceType: 'gold', environment });

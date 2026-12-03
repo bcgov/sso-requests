@@ -1,8 +1,8 @@
-import { SDXServiceScope, SDXResourceServer } from '@app/shared/interfaces';
-import { SDX_ENVIRONMENTS } from '@app/utils/constants';
+import { P2PServiceScope, P2PResourceServer } from '@app/shared/interfaces';
+import { P2P_ENVIRONMENTS } from '@app/utils/constants';
 import styled from 'styled-components';
 
-const SdxTable = styled.table`
+const P2pTable = styled.table`
   width: 100%;
   margin: 8px 0 4px;
   border-collapse: separate;
@@ -47,19 +47,19 @@ const Scope = styled.span`
   line-height: 1.3;
 `;
 
-const getScopeLabel = (scope: SDXServiceScope | string) => (typeof scope === 'string' ? scope : scope.label);
+const getScopeLabel = (scope: P2PServiceScope | string) => (typeof scope === 'string' ? scope : scope.label);
 
-const isProductionSdxEnvironment = (environment: string) =>
-  [SDX_ENVIRONMENTS['production']['production'], SDX_ENVIRONMENTS['sandbox']['production']].includes(
+const isProductionP2pEnvironment = (environment: string) =>
+  [P2P_ENVIRONMENTS['production']['production'], P2P_ENVIRONMENTS['sandbox']['production']].includes(
     environment.toLowerCase(),
   );
 
-interface SdxServicesTableProps {
+interface P2pServicesTableProps {
   environment: 'non-production' | 'production';
-  resourceServers: SDXResourceServer[];
+  resourceServers: P2PResourceServer[];
 }
 
-const SdxAccessPreview = ({ environment, resourceServers }: SdxServicesTableProps) => {
+const P2pAccessPreview = ({ environment, resourceServers }: P2pServicesTableProps) => {
   const isProduction = environment === 'production';
   const selectedServices = resourceServers.flatMap((resourceServer) =>
     resourceServer.services
@@ -68,7 +68,7 @@ const SdxAccessPreview = ({ environment, resourceServers }: SdxServicesTableProp
   );
 
   const environmentSelectedServices = selectedServices.filter(
-    ({ resourceServer }) => isProductionSdxEnvironment(resourceServer.environment) === isProduction,
+    ({ resourceServer }) => isProductionP2pEnvironment(resourceServer.environment) === isProduction,
   );
 
   if (environmentSelectedServices.length === 0) return null;
@@ -76,8 +76,8 @@ const SdxAccessPreview = ({ environment, resourceServers }: SdxServicesTableProp
   return (
     <tr>
       <td colSpan={2}>
-        <p>{isProduction ? 'Production' : 'Non-production'} SDX Access:</p>
-        <SdxTable data-testid={`sdx-services-${environment}`}>
+        <p>{isProduction ? 'Production' : 'Non-production'} P2P Access:</p>
+        <P2pTable data-testid={`p2p-services-${environment}`}>
           <thead>
             <tr>
               <th>Organization</th>
@@ -102,10 +102,10 @@ const SdxAccessPreview = ({ environment, resourceServers }: SdxServicesTableProp
               </tr>
             ))}
           </tbody>
-        </SdxTable>
+        </P2pTable>
       </td>
     </tr>
   );
 };
 
-export default SdxAccessPreview;
+export default P2pAccessPreview;

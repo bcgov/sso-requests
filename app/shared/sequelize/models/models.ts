@@ -9,7 +9,7 @@ import UserTeam from './UserTeam';
 import RequestRole from './RequestRole';
 import BcscClient from './BcscClient';
 import CustomRequest from './CustomRequest';
-import SdxRequest from './SdxRequest';
+import P2pRequest from './P2pRequest';
 import EntraClient from './EntraClient';
 import RequestWorkflow from './requestWorkflow';
 import RequestWorkflowStep from './requestWorkflowStep';
@@ -51,7 +51,7 @@ log.debug('sequelize initialized');
   RequestRole,
   BcscClient,
   CustomRequest,
-  SdxRequest,
+  P2pRequest,
   EntraClient,
   RequestWorkflow,
   RequestWorkflowStep,
