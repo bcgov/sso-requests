@@ -92,6 +92,6 @@
     "proxy-addr": ">=2.0.8",
     "handlebars": ">=4.7.10",
     "follow-redirects": ">=1.16.3",
-    "cross-spawn": ">=7.1.0"
+    "cross-spawn": "7.1.1"
   }
 }

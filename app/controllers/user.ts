@@ -297,6 +297,7 @@ export const updateUserRoles = async (
     // Never bypass the IdP check when this request grants any role.
     allowInactiveIdp: add.length === 0 && remove.length > 0,
   });
+
   const { parent, changes } = roleMappingOperations({
     requestId: integration.id,
     environment,
