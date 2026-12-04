@@ -33,11 +33,11 @@ env:
   BCSC_SIGNING_ALGORITHM: PS256
   UPTIME_STATUS_DOMAIN_NAME: status.loginproxy.gov.bc.ca
   REDIS_RATE_LIMITER_LIMIT: 20
-  P2P_TOKEN_URL: https://authz-apps-gov-bc-ca.api.gov.bc.ca/auth/realms/aps/protocol/openid-connect/token
-  P2P_API: https://sdx-provisioner-api-gov-bc-ca.api.gov.bc.ca/v1
+  P2P_TOKEN_URL: https://authz.apps.gov.bc.ca/auth/realms/aps/protocol/openid-connect/token
+  P2P_API: https://sdx-provisioner.api.gov.bc.ca/v1
   P2P_POLICY_VERSION: SDX.R1.00
-  P2P_TO_CSS_SVC_ACCOUNT: sdx-css-tkn-exch-svc-acct
-  P2P_TOKEN_EXCH_CLIENT_ID: sdx-rg-pzgw
+  P2P_TO_CSS_SVC_ACCOUNT: p2p-css-tkn-exch-svc-acct
+  P2P_TOKEN_EXCH_CLIENT_ID: p2p-rg-pzgw
   LOG_LEVEL: info
   ENTRA_CUSTOM_CLAIM_MAPPING_POLICY_ID: '600bfa8b-1ae5-4d5c-ba03-56f63c490ff7'
   ENTRA_SYNCED_IDIR_USERS_GROUP_ID: '0d981d46-6e04-44ff-89ab-36b552b398ca' # OCIO - On-Prem Synced Users
