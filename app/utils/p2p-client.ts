@@ -246,7 +246,7 @@ const sendWithRetries = async (path: string, { method = 'GET', body, operation }
       }
 
       log.warn({ ...context, delayMs }, 'P2P call failed, retrying');
-      void sleep(delayMs);
+      await sleep(delayMs);
     }
   }
 };

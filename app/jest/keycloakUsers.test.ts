@@ -1,4 +1,4 @@
-import { listRoleAssignedServiceAccounts, listRoleUsers } from '@app/keycloak/users';
+import { listRoleAssignedServiceAccounts, listRoleUsers, resolveUserRoleMappingTarget } from '@app/keycloak/users';
 import { fetchKeycloakRoleAssignedServiceAccounts, fetchKeycloakRoleUsers } from '@app/utils/grafana';
 
 const CLIENT_ID = 'client-1';
@@ -12,6 +12,10 @@ const roleUsers = [
 const serviceAccounts = [{ id: 'kc-service-account-user', username: 'service-account-client-1' }];
 
 const mockFindRole = jest.fn();
+const mockFindUser = jest.fn();
+const mockListClientRoleMappings = jest.fn();
+const mockAddClientRoleMappings = jest.fn();
+const mockDelClientRoleMappings = jest.fn();
 
 jest.mock('@app/keycloak/adminClient', () => ({
   getAdminClient: () =>
@@ -20,6 +24,12 @@ jest.mock('@app/keycloak/adminClient', () => ({
         clients: {
           find: () => Promise.resolve([{ id: 'client-uuid' }]),
           findRole: (...args: any[]) => mockFindRole(...args),
+        },
+        users: {
+          find: (...args: any[]) => mockFindUser(...args),
+          listClientRoleMappings: (...args: any[]) => mockListClientRoleMappings(...args),
+          addClientRoleMappings: (...args: any[]) => mockAddClientRoleMappings(...args),
+          delClientRoleMappings: (...args: any[]) => mockDelClientRoleMappings(...args),
         },
       },
     }),
@@ -103,5 +113,44 @@ describe('listRoleAssignedServiceAccounts', () => {
 
     expect(result).toEqual({ totalCount: 0, data: [] });
     expect(fetchKeycloakRoleAssignedServiceAccounts).not.toHaveBeenCalled();
+  });
+});
+
+describe('resolveUserRoleMappingTarget', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockFindRole.mockResolvedValue({ id: 'role-uuid', name: ROLE_NAME });
+    mockFindUser.mockResolvedValue([{ id: 'user-uuid' }]);
+    mockListClientRoleMappings.mockResolvedValue([{ name: ROLE_NAME }]);
+  });
+
+  it('rejects adding roles to a user whose IdP is no longer enabled', async () => {
+    await expect(
+      resolveUserRoleMappingTarget(integration, {
+        environment: 'dev',
+        username: 'user@removed-idp',
+        roleNames: [ROLE_NAME],
+      }),
+    ).rejects.toThrow('invalid idp removed-idp');
+    expect(mockFindUser).not.toHaveBeenCalled();
+  });
+
+  it('allows removal-only resolution for a user whose IdP is no longer enabled', async () => {
+    const target = await resolveUserRoleMappingTarget(integration, {
+      environment: 'dev',
+      username: 'user@removed-idp',
+      roleNames: [ROLE_NAME],
+      allowInactiveIdp: true,
+    });
+
+    expect(target.current).toEqual([ROLE_NAME]);
+    await target.change(ROLE_NAME, 'remove');
+    expect(mockDelClientRoleMappings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'user-uuid',
+        clientUniqueId: 'client-uuid',
+        roles: [{ id: 'role-uuid', name: ROLE_NAME }],
+      }),
+    );
   });
 });

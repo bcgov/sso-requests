@@ -33,6 +33,14 @@ export type AuditDetailsMap = {
   'api-account-restore': None;
 
   'secret-rotate': None;
+  'entra-key-rotate': {
+    clientCount?: number;
+    cleanupFailures?: number;
+    previousProviderId?: string;
+    newProviderId?: string;
+    previousThumbprint?: string;
+    newThumbprint?: string;
+  };
   'credentials-view': None;
 
   'role-create': { roleName: string };

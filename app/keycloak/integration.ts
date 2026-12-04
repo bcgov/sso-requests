@@ -204,16 +204,15 @@ export const keycloakClient = async (
     });
 
     if (integration.archived) {
+      if (usesBcServicesCard(integration)) {
+        const bcscClientDetails = await getByRequestId(integration?.id!, environment);
+        if (bcscClientDetails) await deleteBCSCIntegration(bcscClientDetails, integration?.clientId!);
+      }
+
+      if (usesBcgovIdir(integration)) {
+        await deleteEntraIntegration(environment, integration);
+      }
       if (clients.length > 0) {
-        if (usesBcServicesCard(integration)) {
-          const bcscClientDetails = await getByRequestId(integration?.id!, environment);
-          if (bcscClientDetails) await deleteBCSCIntegration(bcscClientDetails, integration?.clientId!);
-        }
-
-        if (usesBcgovIdir(integration)) {
-          await deleteEntraIntegration(environment, integration);
-        }
-
         // delete the client
         await kcAdminClient.clients.del({ id: clients[0]?.id!, realm });
       }
@@ -234,7 +233,7 @@ export const keycloakClient = async (
     }
 
     if (usesBcgovIdir(integration)) {
-      await createEntraIntegration(environment, integration);
+      await createEntraIntegration(environment, integration, existingClientId);
     } else {
       await deleteEntraIntegration(environment, integration);
     }

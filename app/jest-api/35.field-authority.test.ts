@@ -259,7 +259,10 @@ describe('field authority', () => {
       'not allowed to change: devIdps',
     );
     expect(authorizeChanges(applied, { devIdps: ['bcgovidir', 'bceidbasic'] }, teamAdmin, merged)).toEqual(['devIdps']);
-    expect(authorizeChanges({ ...applied, devIdps: ['otp'] }, { devIdps: ['bcgovidir'] }, teamAdmin, merged)).toEqual([
+    expect(() =>
+      authorizeChanges({ ...applied, devIdps: ['otp'] }, { devIdps: ['bcgovidir'] }, teamAdmin, merged),
+    ).toThrow('not allowed to change: devIdps');
+    expect(authorizeChanges({ ...applied, devIdps: ['otp'] }, { devIdps: ['bcgovidir'] }, admin, merged)).toEqual([
       'devIdps',
     ]);
     expect(authorizeChanges(applied, { devIdps: ['bcgovidir', 'githubpublic'] }, admin, merged)).toEqual(['devIdps']);

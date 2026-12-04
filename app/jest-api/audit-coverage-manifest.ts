@@ -92,10 +92,7 @@ export const AUDIT_COVERAGE: Record<string, CoverageEntry> = {
   'GET /api/cleanupCssApiUsage': {
     unaudited: 'Retention housekeeping: deletes CSS API usage metrics older than six months.',
   },
-  'GET /api/ms-graph/refreshApplicationKeyCredentials': {
-    unaudited:
-      'Rotates the realm key Keycloak signs Entra client assertions with. Not yet audited; its outcome is in the job logs.',
-  },
+  'POST /api/ms-graph/refreshApplicationKeyCredentials': { actions: ['entra-key-rotate'] },
 
   // Reads sent as POST
   'POST /api/request': { unaudited: READ_AS_POST },
