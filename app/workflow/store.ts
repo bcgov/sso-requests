@@ -316,7 +316,7 @@ export const getWorkflowState = async (requestWorkflowId: string): Promise<Workf
 export const releaseWorkflow = async (requestWorkflowId: string, values: Record<string, any> = {}): Promise<void> => {
   await models.requestWorkflow.update(
     { claimedBy: null, claimedAt: null, ...values },
-    { where: { id: requestWorkflowId, claimedBy: WORKER_ID }, omitNull: false },
+    { where: { id: requestWorkflowId }, omitNull: false },
   );
 };
 
@@ -331,7 +331,7 @@ export const releaseWorkflowIfActive = async (
   const [affected] = await models.requestWorkflow.update(
     { claimedBy: null, claimedAt: null, ...values },
     {
-      where: { id: requestWorkflowId, claimedBy: WORKER_ID, state: { [Op.in]: CLAIMABLE_WORKFLOW_STATES } },
+      where: { id: requestWorkflowId, state: { [Op.in]: CLAIMABLE_WORKFLOW_STATES } },
       omitNull: false,
     },
   );
