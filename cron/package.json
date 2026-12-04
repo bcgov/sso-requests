@@ -12,21 +12,21 @@
     "node-cron": "^4.6.0"
   },
   "devDependencies": {
-    "@types/node": "^25.9.9",
+    "@types/node": "^25.9.12",
     "@typescript-eslint/eslint-plugin": "^8.74.0",
     "@typescript-eslint/parser": "^8.74.0",
-    "eslint": "^10.15.0",
-    "eslint-config-prettier": "^10.1.8",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.9",
     "eslint-plugin-prettier": "^5.5.7",
-    "flatted": "^3.4.4",
+    "flatted": "^3.5.1",
     "prettier": "^3.10.1",
     "typescript": "^5.9.3",
-    "cross-spawn": "7.1.1"
+    "cross-spawn": "7.1.2"
   },
   "resolutions": {
     "picomatch": ">=4.0.4",
     "flatted": ">=3.4.2",
     "brace-expansion": ">=5.0.11",
-    "cross-spawn": "7.1.1"
+    "cross-spawn": "7.1.2"
   }
 }
