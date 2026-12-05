@@ -37,7 +37,7 @@ env:
   UPTIME_STATUS_DOMAIN_NAME: status.sandbox.loginproxy.gov.bc.ca
   REDIS_RATE_LIMITER_LIMIT: 20
   P2P_TOKEN_URL: https://authz-apps-gov-bc-ca.dev.api.gov.bc.ca/auth/realms/aps/protocol/openid-connect/token
-  P2P_API: https://sdx-provisioner-api-gov-bc-ca.dev.api.gov.bc.ca/v1
+  P2P_API: https://p2p-provisioner-api-gov-bc-ca.dev.api.gov.bc.ca/v1
   P2P_POLICY_VERSION: SDX.R1.00
   P2P_TO_CSS_SVC_ACCOUNT: p2p-css-tkn-exch-svc-acct
   P2P_TOKEN_EXCH_CLIENT_ID: p2p-rg-pzgw

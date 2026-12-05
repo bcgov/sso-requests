@@ -34,7 +34,7 @@ env:
   UPTIME_STATUS_DOMAIN_NAME: status.loginproxy.gov.bc.ca
   REDIS_RATE_LIMITER_LIMIT: 20
   P2P_TOKEN_URL: https://authz.apps.gov.bc.ca/auth/realms/aps/protocol/openid-connect/token
-  P2P_API: https://sdx-provisioner.api.gov.bc.ca/v1
+  P2P_API: https://p2p-provisioner.api.gov.bc.ca/v1
   P2P_POLICY_VERSION: SDX.R1.00
   P2P_TO_CSS_SVC_ACCOUNT: p2p-css-tkn-exch-svc-acct
   P2P_TOKEN_EXCH_CLIENT_ID: p2p-rg-pzgw
@@ -44,7 +44,7 @@ env:
   ENTRA_DEFAULT_APP_ROLE_ID: '00000000-0000-0000-0000-000000000000'
   # CSS Assistant chatbot (proxied to the sso-rag API by app/pages/api/chat)
   CHATBOT_ENABLED: 'false'
-  RAG_API_URL: ''
+  RAG_API_URL: 'https://plpr40y2m0.execute-api.ca-central-1.amazonaws.com/sandbox/'
   # Keycloak token endpoint for the RAG service account; its client id and secret come from the chart's Secret.
   RAG_TOKEN_URL: 'https://loginproxy.gov.bc.ca/auth/realms/standard/protocol/openid-connect/token'
   CHATBOT_RATE_LIMIT: '10'
