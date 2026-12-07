@@ -529,10 +529,6 @@ export const setupEntraIntegration = async (
     );
   } else {
     newCredential = appReg.keyCredentials?.find((kc) => kc.customKeyIdentifier === keyCredThumbprint) || null;
-    await waitForGraphCondition(
-      () => getAppRegistrationByAppId(registrationAppId),
-      (result) => result?.keyCredentials?.some((kc) => kc.customKeyIdentifier === keyCredThumbprint) === true,
-    );
   }
 
   let servicePrincipal = await getServicePrincipal(appReg.appId as string);
@@ -936,6 +932,13 @@ export async function addKeyCredential(
     await updateAppRegistration(appReg.id!, {
       keyCredentials: [newCredential],
     });
+    await waitForGraphCondition(
+      () => getAppRegistrationByAppId(appReg.appId as string),
+      (updatedAppReg) =>
+        updatedAppReg?.keyCredentials?.some(
+          (credential) => credential.customKeyIdentifier === newCredential.customKeyIdentifier,
+        ) === true,
+    );
     return newCredential;
   } catch (error) {
     log.error({ err: error }, 'addKeyCredential failed');

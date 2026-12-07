@@ -765,7 +765,7 @@ describe('Microsoft Graph API', () => {
 
       expect(staleReadReturned).toBe(true);
       expect(graphCalls('PATCH', graphPaths.application)).toHaveLength(1);
-      expect(graphCalls('GET', graphPaths.applications)).toHaveLength(4);
+      expect(graphCalls('GET', graphPaths.applications)).toHaveLength(3);
     });
 
     // Every Entra app must be usable by synced IDIR users: the default app role is granted to their group
