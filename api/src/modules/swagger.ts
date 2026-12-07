@@ -5346,13 +5346,14 @@ export const swaggerOptions = {
         idp: {
           type: 'string',
           enum: [
-            'azure-idir',
+            'azureidir',
+            'bcgovidir',
             'idir',
-            'bceid-basic',
-            'bceid-business',
-            'bceid-basic-business',
-            'github-bcgov',
-            'github-public',
+            'bceidbasic',
+            'bceidbusiness',
+            'bceidboth',
+            'githubbcgov',
+            'githubpublic',
           ],
           xml: {
             name: 'idp',
@@ -5408,6 +5409,12 @@ export const swaggerOptions = {
             updatedAt: {
               type: 'string',
               example: '2022-08-10T21:21:53.598Z',
+            },
+            identityProviders: {
+              type: 'array',
+              items: {
+                $ref: '#/components/schemas/idp',
+              },
             },
           },
           xml: {
