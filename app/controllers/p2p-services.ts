@@ -24,7 +24,7 @@ type P2PAccessRequestResponse = {
   results?: Record<string, string>;
 };
 
-const tokenExchangerClientId = process.env.P2P_TOKEN_EXCH_CLIENT_ID || 'sdx-rg-pzgw';
+const tokenExchangerClientId = process.env.P2P_TOKEN_EXCH_CLIENT_ID || 'p2p-rg-pzgw';
 
 const getP2pEnvironments = () => {
   return process.env.NEXT_PUBLIC_APP_ENV === 'production'
@@ -631,7 +631,7 @@ export const manageKeycloakScopes = async (
     if (clientScope) {
       const mapperExists = await kcAdminClient.clientScopes.findProtocolMapperByName({
         realm: 'standard',
-        name: 'sdx_rg_pzgw_aud',
+        name: 'p2p_rg_pzgw_aud',
         id: clientScope.id!,
       });
 
@@ -642,7 +642,7 @@ export const manageKeycloakScopes = async (
             id: clientScope.id!,
           },
           {
-            name: 'sdx_rg_pzgw_aud',
+            name: 'p2p_rg_pzgw_aud',
             protocol: 'openid-connect',
             protocolMapper: 'oidc-audience-mapper',
             config: {
