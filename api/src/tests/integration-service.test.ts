@@ -69,7 +69,12 @@ describe('IntegrationController', () => {
 
       await expect(controller.list(teamAuthz)).resolves.toEqual([expectedResponse]);
       expect(mockedGetIntegrationsWhere).toHaveBeenCalledTimes(1);
-      expect(mockedGetIntegrationsWhere).toHaveBeenCalledWith({ teamId: teamAuthz.teamId }, 'gold', responseAttributes);
+      expect(mockedGetIntegrationsWhere).toHaveBeenCalledWith(
+        { teamId: teamAuthz.teamId },
+        'gold',
+        responseAttributes,
+        { raw: true },
+      );
       expect(mockedGetUnscopedIntegrationById).not.toHaveBeenCalled();
     });
 
