@@ -5409,6 +5409,12 @@ export const swaggerOptions = {
               type: 'string',
               example: '2022-08-10T21:21:53.598Z',
             },
+            identityProviders: {
+              xml: {
+                name: 'identityProviders',
+              },
+              $ref: '#/components/schemas/idp',
+            },
           },
           xml: {
             name: 'integration',
