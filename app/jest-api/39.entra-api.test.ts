@@ -720,12 +720,12 @@ describe('Microsoft Graph API', () => {
         new URL(config.url).searchParams.get('$filter')?.includes(ENTRA_GRAPH_API_APPLICATION_ID),
       );
 
-    const setup = () =>
+    const setup = (overrides: Partial<Integration> = {}) =>
       actualGraphApi.setupEntraIntegration(
         entraApp.appId,
         appNameFor(integration.id!),
         'dev',
-        integration,
+        { ...integration, ...overrides },
         kcCert,
         citizensServices.name,
         technologyDivision.name,
@@ -756,7 +756,7 @@ describe('Microsoft Graph API', () => {
 
       jest.useFakeTimers();
       try {
-        const setupPromise = setup();
+        const setupPromise = setup({ description: 'Updated description' });
         await jest.runAllTimersAsync();
         await setupPromise;
       } finally {
@@ -766,6 +766,19 @@ describe('Microsoft Graph API', () => {
       expect(staleReadReturned).toBe(true);
       expect(graphCalls('PATCH', graphPaths.application)).toHaveLength(1);
       expect(graphCalls('GET', graphPaths.applications)).toHaveLength(3);
+    });
+
+    it('does not patch Entra resources for Keycloak-only property changes', async () => {
+      mockExistingApp();
+
+      await setup({
+        devRoles: ['a-new-keycloak-role'],
+        devSessionMaxLifespan: 7200,
+        devValidRedirectUris: ['https://application.example/callback'],
+      });
+
+      expect(graphCalls('PATCH', graphPaths.application)).toHaveLength(0);
+      expect(graphCalls('PATCH', graphPaths.servicePrincipal())).toHaveLength(0);
     });
 
     // Every Entra app must be usable by synced IDIR users: the default app role is granted to their group

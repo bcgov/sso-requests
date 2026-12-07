@@ -468,6 +468,8 @@ export const setupEntraIntegration = async (
   divisionName: string,
 ): Promise<{ appId: string; servicePrincipalId: string; secret: KeyCredential | null }> => {
   let newCredential: KeyCredential | null = null;
+  let appReg = appId ? await getAppRegistrationByAppId(appId) : await getAppRegistration(appName);
+  const existingCreatedAt = appReg?.notes?.match(/^On: (.+)$/m)?.[1];
 
   const notes = getApplicationNotes({
     environment,
@@ -475,10 +477,9 @@ export const setupEntraIntegration = async (
     bcgovUnitName,
     divisionName,
     description: request.description || '<no description provided>',
-    createdAt: new Date().toISOString(),
+    createdAt: existingCreatedAt ?? (appReg ? undefined : request.createdAt || new Date().toISOString()),
   });
 
-  let appReg = appId ? await getAppRegistrationByAppId(appId) : await getAppRegistration(appName);
   const kcBaseUrl = getKeycloakBaseUrlByEnvironment(environment);
   const redirectUris = [`${kcBaseUrl}/auth/realms/bcgovidir/broker/${request.clientId}/endpoint`];
   const homePageUri = getHomePageUrlByEnvironment(environment, request) as string;
