@@ -477,6 +477,11 @@ describe('createEntraIntegration', () => {
       await expect(findEntraClients(request)).resolves.toHaveLength(1);
       expect(idp.createIdp).not.toHaveBeenCalled();
       expect(idp.createIdpMapper).not.toHaveBeenCalled();
+      expect(idp.updateIdp).toHaveBeenCalledWith(
+        expect.not.objectContaining({ realm: expect.anything() }),
+        'dev',
+        KC_ENTRA_IDP_REALM,
+      );
     });
 
     it.each(fieldChanges)(
@@ -626,44 +631,83 @@ describe('Microsoft Graph API', () => {
       keyCredentials = [{ customKeyIdentifier: computeThumbprint(kcCert.certificateRawBase64) }] as unknown[],
     } = {}) => {
       const servicePrincipalId = servicePrincipals[0]?.id ?? 'new-service-principal-id';
+      const existingApplication = {
+        id: entraApp.appObjectId,
+        appId: entraApp.appId,
+        displayName: appNameFor(integration.id!),
+        notes: getApplicationNotes({
+          environment: 'dev',
+          requester: integration.requester || '',
+          bcgovUnitName: citizensServices.name,
+          divisionName: technologyDivision.name,
+          description: integration.description || '<no description provided>',
+        }),
+        web: {
+          homePageUrl: integration.devHomePageUri,
+          redirectUris: [
+            `${process.env.KEYCLOAK_V2_DEV_URL}/auth/realms/bcgovidir/broker/${integration.clientId}/endpoint`,
+          ],
+        },
+        keyCredentials,
+        api: { acceptMappedClaims: true },
+      };
       mockGraphRoutes({
-        [`GET ${graphPaths.applications}`]: () => ({
+        [`GET ${graphPaths.applications}`]: () => {
+          const patches = graphCalls('PATCH', graphPaths.application);
+          const latestPatch = patches[patches.length - 1]?.data;
+          return {
+            value: [
+              latestPatch
+                ? {
+                    ...existingApplication,
+                    ...latestPatch,
+                    web: { ...existingApplication.web, ...latestPatch.web },
+                  }
+                : existingApplication,
+            ],
+          };
+        },
+        [`PATCH ${graphPaths.application}`]: () => undefined,
+        [`GET ${graphPaths.servicePrincipals}`]: (url) => {
+          if (url.searchParams.get('$filter')?.includes(ENTRA_GRAPH_API_APPLICATION_ID)) {
+            return { value: graphServicePrincipals };
+          }
+
+          const patches = graphCalls('PATCH', graphPaths.servicePrincipal(servicePrincipalId));
+          const latestPatch = patches[patches.length - 1]?.data;
+          return {
+            value: latestPatch
+              ? servicePrincipals.map((servicePrincipal) => ({ ...servicePrincipal, ...latestPatch }))
+              : servicePrincipals,
+          };
+        },
+        [`PATCH ${graphPaths.servicePrincipal(servicePrincipalId)}`]: () => undefined,
+        [`POST ${graphPaths.servicePrincipals}`]: () => ({ id: servicePrincipalId, appId: entraApp.appId }),
+        [`GET ${graphPaths.claimsMappingPolicies(servicePrincipalId)}`]: () => {
+          const assignments = graphCalls('POST', `${graphPaths.claimsMappingPolicies(servicePrincipalId)}/$ref`);
+          return {
+            value: [
+              { id: 'claim-mapping-policy-id' },
+              ...assignments.map(({ data }) => ({ id: data['@odata.id'].split('/').pop() })),
+            ],
+          };
+        },
+        [`POST ${graphPaths.claimsMappingPolicies(servicePrincipalId)}/$ref`]: () => undefined,
+        [`GET ${graphPaths.appRoleAssignedTo}`]: () => ({
           value: [
-            {
-              id: entraApp.appObjectId,
-              appId: entraApp.appId,
-              displayName: appNameFor(integration.id!),
-              notes: getApplicationNotes({
-                environment: 'dev',
-                requester: integration.requester || '',
-                bcgovUnitName: citizensServices.name,
-                divisionName: technologyDivision.name,
-                description: integration.description || '<no description provided>',
-              }),
-              web: {
-                homePageUrl: integration.devHomePageUri,
-                redirectUris: [
-                  `${process.env.KEYCLOAK_V2_DEV_URL}/auth/realms/bcgovidir/broker/${integration.clientId}/endpoint`,
-                ],
-              },
-              keyCredentials,
-              api: { acceptMappedClaims: true },
-            },
+            ...appRoleAssignments,
+            ...graphCalls('POST', graphPaths.appRoleAssignedTo).map(({ data }) => ({ id: 'assignment-id', ...data })),
           ],
         }),
-        [`GET ${graphPaths.servicePrincipals}`]: (url) => ({
-          value: url.searchParams.get('$filter')?.includes(ENTRA_GRAPH_API_APPLICATION_ID)
-            ? graphServicePrincipals
-            : servicePrincipals,
-        }),
-        [`POST ${graphPaths.servicePrincipals}`]: () => ({ id: servicePrincipalId, appId: entraApp.appId }),
-        [`GET ${graphPaths.claimsMappingPolicies(servicePrincipalId)}`]: () => ({
-          value: [{ id: 'claim-mapping-policy-id' }],
-        }),
-        [`GET ${graphPaths.appRoleAssignedTo}`]: () => ({ value: appRoleAssignments }),
         ...(grantError ? { [`POST ${graphPaths.appRoleAssignedTo}`]: () => Promise.reject(grantError) } : {}),
         [`GET ${graphPaths.servicePrincipalOauth2PermissionGrants(servicePrincipalId)}`]: () => ({
-          value: grantedScopes,
+          value: [
+            ...grantedScopes,
+            ...graphCalls('POST', graphPaths.oauth2PermissionGrants).map(({ data }) => ({
+              id: 'grant-id',
+              ...data,
+            })),
+          ],
         }),
         ...(scopeGrantError
           ? { [`POST ${graphPaths.oauth2PermissionGrants}`]: () => Promise.reject(scopeGrantError) }
@@ -687,6 +731,43 @@ describe('Microsoft Graph API', () => {
         technologyDivision.name,
       );
 
+    it('waits for Graph to return the updated application after a patch', async () => {
+      mockExistingApp();
+      const defaultRouting = (axios.request as jest.Mock).getMockImplementation()!;
+      let staleReadReturned = false;
+
+      (axios.request as jest.Mock).mockImplementation(async (config) => {
+        const isApplicationRead = config.method === 'GET' && new URL(config.url).pathname === graphPaths.applications;
+        const response = await defaultRouting(config);
+
+        if (isApplicationRead && graphCalls('PATCH', graphPaths.application).length > 0 && !staleReadReturned) {
+          staleReadReturned = true;
+          return {
+            ...response,
+            data: {
+              ...response.data,
+              value: [{ ...response.data.value[0], notes: 'stale notes' }],
+            },
+          };
+        }
+
+        return response;
+      });
+
+      jest.useFakeTimers();
+      try {
+        const setupPromise = setup();
+        await jest.runAllTimersAsync();
+        await setupPromise;
+      } finally {
+        jest.useRealTimers();
+      }
+
+      expect(staleReadReturned).toBe(true);
+      expect(graphCalls('PATCH', graphPaths.application)).toHaveLength(1);
+      expect(graphCalls('GET', graphPaths.applications)).toHaveLength(4);
+    });
+
     // Every Entra app must be usable by synced IDIR users: the default app role is granted to their group
     // exactly once.
     describe('default app role assignment', () => {
@@ -697,7 +778,7 @@ describe('Microsoft Graph API', () => {
           expect.objectContaining({ appId: entraApp.appId, servicePrincipalId: entraApp.servicePrincipalId }),
         );
 
-        expect(graphCalls('GET', graphPaths.appRoleAssignedTo)).toHaveLength(1);
+        expect(graphCalls('GET', graphPaths.appRoleAssignedTo)).toHaveLength(2);
         const grants = graphCalls('POST', graphPaths.appRoleAssignedTo);
         expect(grants).toHaveLength(1);
         expect(grants[0].data).toEqual({
@@ -782,7 +863,7 @@ describe('Microsoft Graph API', () => {
 
         expect(
           graphCalls('GET', graphPaths.servicePrincipalOauth2PermissionGrants(entraApp.servicePrincipalId)),
-        ).toHaveLength(1);
+        ).toHaveLength(2);
         expect(graphServicePrincipalLookups()).toHaveLength(1);
         const grants = graphCalls('POST', graphPaths.oauth2PermissionGrants);
         expect(grants).toHaveLength(1);
@@ -841,7 +922,7 @@ describe('Microsoft Graph API', () => {
 
         expect(
           graphCalls('GET', graphPaths.servicePrincipalOauth2PermissionGrants('new-service-principal-id')),
-        ).toHaveLength(1);
+        ).toHaveLength(2);
         const grants = graphCalls('POST', graphPaths.oauth2PermissionGrants);
         expect(grants).toHaveLength(1);
         expect(grants[0].data).toEqual(
@@ -919,6 +1000,44 @@ describe('Microsoft Graph API', () => {
 
       expect(graphCalls('POST', graphPaths.applications)).toHaveLength(0);
     });
+  });
+
+  it('includes the Graph status and code when a service principal update fails', async () => {
+    const error = Object.assign(new Error('Graph request failed'), {
+      isAxiosError: true,
+      response: {
+        status: 400,
+        data: {
+          error: {
+            code: 'Request_BadRequest',
+            message: 'Invalid service principal property.',
+          },
+        },
+      },
+    });
+    (axios.request as jest.Mock).mockRejectedValue(error);
+    (axios.isAxiosError as unknown as jest.Mock).mockReturnValue(true);
+
+    try {
+      await expect(
+        actualGraphApi.updateServicePrincipal(entraApp.servicePrincipalId, {
+          displayName: 'Updated display name',
+        }),
+      ).rejects.toThrow('Unable to update the Entra service principal: status 400, Request_BadRequest');
+
+      expect(logger.error).toHaveBeenCalledWith(
+        {
+          err: error,
+          servicePrincipalId: entraApp.servicePrincipalId,
+          status: 400,
+          code: 'Request_BadRequest',
+          message: 'Invalid service principal property.',
+        },
+        'updateServicePrincipal failed',
+      );
+    } finally {
+      (axios.isAxiosError as unknown as jest.Mock).mockReset();
+    }
   });
 
   describe('callAzureGraphApi retries', () => {
