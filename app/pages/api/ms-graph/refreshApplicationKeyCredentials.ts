@@ -1,10 +1,10 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import axios from 'axios';
-import { Application, KeyCredential } from '@microsoft/microsoft-graph-types';
+import { KeyCredential } from '@microsoft/microsoft-graph-types';
 import { handleError, withApiLogging } from '@app/utils/api';
 import { audit } from '@app/queries/event';
 import { fetchAllEntraClients } from '@app/queries/entra-client';
-import { getAppRegistrationByAppId, replaceKeyCredentials } from '@app/utils/graph-api';
+import { getAppRegistrationByAppId, replaceKeyCredentials, waitForGraphCondition } from '@app/utils/graph-api';
 import { buildKeyCredential, computeThumbprint } from '@app/utils/entra-helpers';
 import { KC_ENTRA_IDP_REALM, KC_PS256_KEY_PROVIDER_ID } from '@app/utils/constants';
 import {
@@ -123,17 +123,14 @@ const rotateEnvironment = async (environment: string): Promise<RotationResult> =
       // returns the bytes of the credentials it already holds.
       await replaceKeyCredentials(appReg, credentialsFor(displayName, [currentCert, newCert]));
 
-      // due to eventual consistency, verify with retries
-      let verified: Application | null = null;
-      for (let attempt = 0; attempt < 5; attempt++) {
-        verified = await getAppRegistrationByAppId(client.appId);
-        if (verified?.keyCredentials?.some((credential) => credential.customKeyIdentifier === newThumbprint)) {
-          break;
-        }
-        await new Promise((resolve) => setTimeout(resolve, 3000));
-      }
-      if (!verified?.keyCredentials?.some((credential) => credential.customKeyIdentifier === newThumbprint)) {
-        throw new Error(`Entra did not persist the new key credential for appId ${client.appId}`);
+      try {
+        await waitForGraphCondition(
+          () => getAppRegistrationByAppId(client.appId),
+          (app) => app?.keyCredentials?.some((credential) => credential.customKeyIdentifier === newThumbprint) ?? false,
+          { maxAttempts: 5, initialDelayMs: 3000, maxDelayMs: 3000 },
+        );
+      } catch (err) {
+        throw new Error(`Entra did not persist the new key credential for appId ${client.appId}`, { cause: err });
       }
     }
 
