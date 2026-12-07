@@ -1318,7 +1318,6 @@ export const createEntraIntegration = async (
       enabled: true,
       storeToken: false,
       providerId: 'oidc',
-      realm: KC_ENTRA_IDP_REALM,
       firstBrokerLoginFlowAlias: 'first broker login - multiple federated links',
       postBrokerLoginFlowAlias: '',
       config: {
@@ -1341,7 +1340,7 @@ export const createEntraIntegration = async (
     };
 
     if (!idpCreated) {
-      await createIdp(idpRepresentation, environment);
+      await createIdp({ ...idpRepresentation, realm: KC_ENTRA_IDP_REALM }, environment);
     } else if (
       idpCreated.displayName !== idpRepresentation.displayName ||
       Object.entries(idpRepresentation.config).some(([key, value]) => idpCreated.config?.[key] !== String(value))

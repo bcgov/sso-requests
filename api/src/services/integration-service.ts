@@ -14,7 +14,7 @@ export class IntegrationService {
     // `null` means the account reaches nothing, which is an empty list rather
     // than an unfiltered query.
     if (!scope) return [];
-    return await getIntegrationsWhere(scope, 'gold', attributes);
+    return await getIntegrationsWhere(scope, 'gold', attributes, { raw: true });
   }
 
   /**

@@ -194,11 +194,11 @@ const setUpKeycloak = ({
   existingOptionalClientScopes = [] as string[],
   existingAudienceMapper = false,
   clients = [{ id: 'kc-client-uuid', clientId: 'test-client' }],
-  kongClients = [{ id: 'kong-client-uuid', clientId: 'sdx-rg-pzgw' }],
+  kongClients = [{ id: 'kong-client-uuid', clientId: 'p2p-rg-pzgw' }],
 } = {}) => {
   // The Kong gateway client is looked up separately from the integration's own client.
   keycloak.clientsFind.mockImplementation(async ({ clientId }: { clientId?: string }) =>
-    clientId === 'sdx-rg-pzgw' ? kongClients : clients,
+    clientId === 'p2p-rg-pzgw' ? kongClients : clients,
   );
   keycloak.listDefaultClientScopes.mockResolvedValue(existingDefaultClientScopes.map((name) => ({ name, id: name })));
   keycloak.addDefaultClientScope.mockResolvedValue(undefined);
@@ -1233,17 +1233,17 @@ describe('P2P APIs', () => {
 
       expect(keycloak.findProtocolMapperByName).toHaveBeenCalledWith({
         realm: 'standard',
-        name: 'sdx_rg_pzgw_aud',
+        name: 'p2p_rg_pzgw_aud',
         id: 'test-client',
       });
       expect(keycloak.addProtocolMapper).toHaveBeenCalledWith(
         { realm: 'standard', id: 'test-client' },
         {
-          name: 'sdx_rg_pzgw_aud',
+          name: 'p2p_rg_pzgw_aud',
           protocol: 'openid-connect',
           protocolMapper: 'oidc-audience-mapper',
           config: {
-            'included.client.audience': 'sdx-rg-pzgw',
+            'included.client.audience': 'p2p-rg-pzgw',
             'id.token.claim': 'false',
             'lightweight.claim': 'false',
             'access.token.claim': 'true',
@@ -1262,7 +1262,7 @@ describe('P2P APIs', () => {
 
       expect(keycloak.findProtocolMapperByName).toHaveBeenCalledWith({
         realm: 'standard',
-        name: 'sdx_rg_pzgw_aud',
+        name: 'p2p_rg_pzgw_aud',
         id: 'test-client',
       });
       expect(keycloak.addProtocolMapper).not.toHaveBeenCalled();
