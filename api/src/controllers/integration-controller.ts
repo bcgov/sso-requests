@@ -5,7 +5,7 @@ import { ACTIONS, RESOURCES } from '@sso/authz';
 
 @injectable()
 export class IntegrationController {
-  private attributes = ['id', 'projectName', 'authType', 'environments', 'status', 'createdAt', 'updatedAt'];
+  private attributes = ['id', 'projectName', 'authType', 'environments', 'status', 'createdAt', 'updatedAt', 'devIdps'];
 
   constructor(@inject('IntegrationService') private integrationService: IntegrationService) {}
 
@@ -14,10 +14,21 @@ export class IntegrationController {
       resource: RESOURCES.INTEGRATIONS,
       action: ACTIONS.READ,
     });
-    return Object.fromEntries(Object.entries(int).filter(([prop]) => this.attributes.includes(prop)));
+    return Object.fromEntries(
+      Object.entries(int)
+        .filter(([prop]) => this.attributes.includes(prop))
+        .map(([prop, value]) => [prop === 'devIdps' ? 'identityProviders' : prop, value]),
+    );
   }
 
   public async list(authz: AuthContext) {
-    return await this.integrationService.listAccessible(authz, this.attributes);
+    const ints = await this.integrationService.listAccessible(authz, this.attributes);
+    return ints.map((int) =>
+      Object.fromEntries(
+        Object.entries(int)
+          .filter(([prop]) => this.attributes.includes(prop))
+          .map(([prop, value]) => [prop === 'devIdps' ? 'identityProviders' : prop, value]),
+      ),
+    );
   }
 }

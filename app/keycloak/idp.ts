@@ -83,7 +83,7 @@ export const updateIdp = async (
   realmName: string = 'standard',
 ) => {
   const { kcAdminClient } = await getAdminClient({ serviceType: 'gold', environment });
-  return kcAdminClient.identityProviders.update({ alias: idp?.alias!, realm: realmName }, idp);
+  return kcAdminClient.identityProviders.update({ alias: idp.alias!, realm: realmName }, idp);
 };
 
 export const deleteIdp = async (data: { environment: string; idpAlias: string; realmName?: string }) => {

@@ -15,6 +15,7 @@ jest.mock('@app/keycloak/keys', () => ({
 jest.mock('@app/utils/graph-api', () => ({
   getAppRegistrationByAppId: jest.fn(),
   replaceKeyCredentials: jest.fn(),
+  waitForGraphCondition: jest.fn(),
 }));
 jest.mock('@app/queries/entra-client', () => ({
   fetchAllEntraClients: jest.fn(),
@@ -146,6 +147,21 @@ beforeEach(() => {
   graphApi.replaceKeyCredentials.mockImplementation((appReg: any, credentials: KeyCredential[]) => {
     entraStore.set(appReg.id, credentials);
     return Promise.resolve();
+  });
+  graphApi.waitForGraphCondition.mockImplementation(async (read, predicate, options) => {
+    const { maxAttempts = 10, initialDelayMs = 1000, maxDelayMs = 15000 } = options ?? {};
+    let delay = initialDelayMs;
+
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const result = await read();
+      if (predicate(result)) return result;
+      if (attempt < maxAttempts - 1) {
+        await new Promise((resolve) => setTimeout(resolve, delay));
+        delay = Math.min(delay * 2, maxDelayMs);
+      }
+    }
+
+    throw new Error('Condition not met within the maximum number of attempts');
   });
 
   setClients({ dev: [makeClient('app-dev-1')] });
