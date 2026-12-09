@@ -14,7 +14,7 @@ const fileTimestamp = (date) =>
   date
     .toISOString()
     .replace(/\.\d{3}Z$/, 'Z')
-    .replace(/:/g, '-');
+    .replaceAll(':', '-');
 
 const parsePositiveInteger = (value, fallback, name) => {
   if (!value) return fallback;
@@ -49,8 +49,7 @@ const fetchClientContacts = async ({ appUrl, secret, fetchImpl, timeoutMs }) => 
   );
 
   if (!response.ok) {
-    const body = await response.text().catch(() => '');
-    throw new Error(`Contact API returned HTTP ${response.status}${body ? `: ${body.slice(0, 500)}` : ''}`);
+    throw new Error(`CSS Client Contact List API returned HTTP ${response.status}`);
   }
 
   let payload;
@@ -115,7 +114,9 @@ const pruneExports = async ({ s3, bucket, prefix, now, retentionFileCount, reten
 };
 
 const loadS3 = async () => {
-  const { DeleteObjectsCommand, ListObjectsV2Command, PutObjectCommand, S3Client } = await import('@aws-sdk/client-s3');
+  const { DeleteObjectsCommand, PutObjectCommand, S3Client, paginateListObjectsV2 } = await import(
+    '@aws-sdk/client-s3'
+  );
   const client = new S3Client({});
 
   return {
@@ -130,30 +131,30 @@ const loadS3 = async () => {
       );
     },
     async listObjects(bucket, prefix) {
-      const objects = [];
-      let continuationToken;
-
-      do {
-        const response = await client.send(
-          new ListObjectsV2Command({
-            Bucket: bucket,
-            Prefix: prefix,
-            ContinuationToken: continuationToken,
-          }),
-        );
-        objects.push(...(response.Contents ?? []));
-        continuationToken = response.IsTruncated ? response.NextContinuationToken : undefined;
-      } while (continuationToken);
-
-      return objects;
+      const pages = await Array.fromAsync(paginateListObjectsV2({ client }, { Bucket: bucket, Prefix: prefix }));
+      return pages.flatMap((page) => page.Contents ?? []);
     },
     async deleteObjects(bucket, keys) {
-      for (let offset = 0; offset < keys.length; offset += 1000) {
-        await client.send(
-          new DeleteObjectsCommand({
-            Bucket: bucket,
-            Delete: { Objects: keys.slice(offset, offset + 1000).map((Key) => ({ Key })) },
-          }),
+      const chunks = Array.from({ length: Math.ceil(keys.length / 1000) }, (_, index) =>
+        keys.slice(index * 1000, (index + 1) * 1000),
+      );
+      const responses = await Promise.all(
+        chunks.map((chunk) =>
+          client.send(
+            new DeleteObjectsCommand({
+              Bucket: bucket,
+              Delete: { Objects: chunk.map((Key) => ({ Key })) },
+            }),
+          ),
+        ),
+      );
+      const errors = responses.flatMap((response) => response.Errors ?? []);
+
+      if (errors.length > 0) {
+        throw new Error(
+          `Failed to delete ${errors.length} S3 object${errors.length === 1 ? '' : 's'}: ${errors
+            .map(({ Key, Code }) => `${Key ?? 'unknown'} (${Code ?? 'unknown error'})`)
+            .join(', ')}`,
         );
       }
     },

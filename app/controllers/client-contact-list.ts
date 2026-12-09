@@ -87,7 +87,9 @@ export const getCustomRealmContacts = async () => {
       const { kcAdminClient } = await getAdminClient({ serviceType: 'gold', environment });
       const groups = await getAllMatchingGroups(kcAdminClient);
       const contacts = await Promise.all(
-        groups.map((group) => (group.id ? getGroupMemberEmails(kcAdminClient, group.id) : [])),
+        groups
+          .filter((group): group is KeycloakGroup & { id: string } => !!group.id)
+          .map((group) => getGroupMemberEmails(kcAdminClient, group.id)),
       );
 
       return contacts.flat();
