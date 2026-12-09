@@ -52,12 +52,10 @@ jobs:
           case "$TARGET_ENVIRONMENT" in
             sandbox)
               echo "state_bucket=b46814-dev-sso-requests-cloud" >> "$GITHUB_OUTPUT"
-              echo "lock_table=b46814-dev-sso-requests-cloud-state-locking" >> "$GITHUB_OUTPUT"
               echo "app_url=https://sso-requests-sandbox.apps.gold.devops.gov.bc.ca" >> "$GITHUB_OUTPUT"
               ;;
             production)
               echo "state_bucket=b46814-prod-sso-requests-cloud" >> "$GITHUB_OUTPUT"
-              echo "lock_table=b46814-prod-sso-requests-cloud-state-locking" >> "$GITHUB_OUTPUT"
               echo "app_url=https://sso-requests.apps.gold.devops.gov.bc.ca" >> "$GITHUB_OUTPUT"
               ;;
             *)
@@ -88,7 +86,7 @@ jobs:
             -backend-config="bucket=${{ steps.config.outputs.state_bucket }}" \
             -backend-config="key=cloud/client-contact-export.tfstate" \
             -backend-config="region=ca-central-1" \
-            -backend-config="dynamodb_table=${{ steps.config.outputs.lock_table }}" \
+            -backend-config="use_lockfile=true" \
             -backend-config="encrypt=true"
 
       - name: Terraform validate

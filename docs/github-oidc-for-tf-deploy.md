@@ -44,7 +44,7 @@
 
 - Copy the role arn
 
-### S3 bucket and DynamoDB table
+### S3 state bucket
 
 - Create S3 bucket to hold the state. Use UI or below command to create one
 
@@ -52,11 +52,7 @@
   aws s3api create-bucket --bucket xgr00q-<env>-sso-requests --region ca-central-1 --create-bucket-configuration LocationConstraint=ca-central-1
   ```
 
-- Create dynamodb table that stores the lock
-
-  ```
-  aws dynamodb create-table --table-name xgr00q-<env>-sso-requests-state-locking --attribute-definitions AttributeName=LockID,AttributeType=S --key-schema AttributeName=LockID,KeyType=HASH --provisioned-throughput ReadCapacityUnits=5,WriteCapacityUnits=5
-  ```
+Terraform 1.10+ can lock state using a lock file in the same S3 bucket, so no DynamoDB table is required.
 
 ## Github Action
 
@@ -68,7 +64,7 @@
       bucket         = "<bucket-name>"
       key            = "<bucket-key>"
       region         = "ca-central-1"
-      dynamodb_table = "<dynamo-db-table-name>"
+      use_lockfile   = true
     }
   }
   ```
