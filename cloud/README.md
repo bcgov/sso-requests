@@ -20,10 +20,12 @@ OIDC trust policy, as configured in [the deployment guide](../docs/github-oidc-f
 
 The remote state backends are:
 
-| Environment | S3 bucket                        | DynamoDB lock table                            |
-| ----------- | -------------------------------- | ---------------------------------------------- |
-| Sandbox     | `b46814-dev-sso-requests-cloud`  | `b46814-dev-sso-requests-cloud-state-locking`  |
-| Production  | `b46814-prod-sso-requests-cloud` | `b46814-prod-sso-requests-cloud-state-locking` |
+| Environment | S3 bucket                        |
+| ----------- | -------------------------------- |
+| Sandbox     | `b46814-dev-sso-requests-cloud`  |
+| Production  | `b46814-prod-sso-requests-cloud` |
+
+State locking uses Terraform's S3 lock file mechanism, so no DynamoDB table is required.
 
 For local operation, pass the two sensitive values through a secret-backed variable source:
 
@@ -32,7 +34,7 @@ terraform -chdir=cloud init \
   -backend-config="bucket=<state-bucket>" \
   -backend-config="key=cloud/client-contact-export.tfstate" \
   -backend-config="region=ca-central-1" \
-  -backend-config="dynamodb_table=<lock-table>" \
+  -backend-config="use_lockfile=true" \
   -backend-config="encrypt=true"
 terraform -chdir=cloud plan \
   -var='api_auth_secret=...' \
