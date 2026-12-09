@@ -8,7 +8,7 @@ const requiredEnvironment = (name, env) => {
   return value;
 };
 
-const contactsUrl = (appUrl) => new URL('/api/client-contact-list', `${appUrl.replace(/\/+$/, '')}/`).toString();
+const contactsUrl = (appUrl) => new URL('/api/client-contact-list', appUrl).toString();
 
 const fileTimestamp = (date) =>
   date
