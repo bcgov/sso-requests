@@ -4,6 +4,29 @@ locals {
   bucket_name = var.bucket_name_prefix
 }
 
+data "aws_iam_policy_document" "bucket_policy" {
+  statement {
+    sid    = "DenyInsecureTransport"
+    effect = "Deny"
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+
+    actions = ["s3:*"]
+
+    condition {
+      test     = "Bool"
+      variable = "aws:SecureTransport"
+      values   = ["false"]
+    }
+
+    resources = [
+      aws_s3_bucket.client_contacts.arn
+    ]
+  }
+}
+
 resource "aws_s3_bucket" "client_contacts" {
   bucket = local.bucket_name
 }
@@ -54,4 +77,8 @@ resource "aws_s3_bucket_lifecycle_configuration" "client_contacts" {
       days_after_initiation = 1
     }
   }
+}
+resource "aws_s3_bucket_policy" "enforce_https" {
+  bucket = aws_s3_bucket.client_contacts.id
+  policy = data.aws_iam_policy_document.bucket_policy.json
 }

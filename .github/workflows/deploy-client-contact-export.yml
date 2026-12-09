@@ -74,7 +74,7 @@ jobs:
           role-session-name: sso-client-contact-export-${{ github.run_id }}
 
       - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
+        uses: hashicorp/setup-terraform@396194a55ce701327281436840322fd72358e09b
         with:
           terraform_version: 1.11.0
           terraform_wrapper: false
