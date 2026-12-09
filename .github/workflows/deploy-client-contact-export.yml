@@ -1,0 +1,110 @@
+name: Deploy Client Contact Export
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: AWS environment to target
+        required: true
+        default: sandbox
+        type: choice
+        options:
+          - sandbox
+          - production
+      action:
+        description: Terraform action
+        required: true
+        default: plan
+        type: choice
+        options:
+          - plan
+          - apply
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: terraform-client-contact-export-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  terraform:
+    name: Terraform ${{ inputs.action }} (${{ inputs.environment }})
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}
+    defaults:
+      run:
+        working-directory: cloud
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - name: Select deployment configuration
+        id: config
+        shell: bash
+        env:
+          TARGET_ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          set -euo pipefail
+
+          case "$TARGET_ENVIRONMENT" in
+            sandbox)
+              echo "state_bucket=b46814-dev-sso-requests-cloud" >> "$GITHUB_OUTPUT"
+              echo "lock_table=b46814-dev-sso-requests-cloud-state-locking" >> "$GITHUB_OUTPUT"
+              echo "app_url=https://sso-requests-sandbox.apps.gold.devops.gov.bc.ca" >> "$GITHUB_OUTPUT"
+              ;;
+            production)
+              echo "state_bucket=b46814-prod-sso-requests-cloud" >> "$GITHUB_OUTPUT"
+              echo "lock_table=b46814-prod-sso-requests-cloud-state-locking" >> "$GITHUB_OUTPUT"
+              echo "app_url=https://sso-requests.apps.gold.devops.gov.bc.ca" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "::error::Unsupported environment: $TARGET_ENVIRONMENT"
+              exit 1
+              ;;
+          esac
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@8d5ef864865e3413d35dfb24a39631c6d584c1b3
+        with:
+          role-to-assume: ${{ inputs.environment == 'production' && secrets.PROD_TERRAFORM_DEPLOY_ROLE_ARN || secrets.DEV_TERRAFORM_DEPLOY_ROLE_ARN }}
+          aws-region: ca-central-1
+          role-session-name: sso-client-contact-export-${{ github.run_id }}
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@396194a55ce701327281436840322fd72358e09b
+        with:
+          terraform_version: 1.11.0
+          terraform_wrapper: false
+
+      - name: Terraform format
+        run: terraform fmt -check -recursive
+
+      - name: Terraform initialize
+        run: |
+          terraform init -input=false \
+            -backend-config="bucket=${{ steps.config.outputs.state_bucket }}" \
+            -backend-config="key=cloud/client-contact-export.tfstate" \
+            -backend-config="region=ca-central-1" \
+            -backend-config="dynamodb_table=${{ steps.config.outputs.lock_table }}" \
+            -backend-config="encrypt=true"
+
+      - name: Terraform validate
+        run: terraform validate
+
+      - name: Terraform plan
+        env:
+          TF_VAR_api_auth_secret: ${{ secrets.API_AUTH_SECRET }}
+          TF_VAR_rc_sso_ops_webhook: ${{ secrets.RC_SSO_OPS_WEBHOOK }}
+          TF_VAR_app_url: ${{ steps.config.outputs.app_url }}
+        run: terraform plan -input=false -out=tfplan
+
+      - name: Terraform apply
+        if: inputs.action == 'apply'
+        env:
+          TF_VAR_api_auth_secret: ${{ secrets.API_AUTH_SECRET }}
+          TF_VAR_rc_sso_ops_webhook: ${{ secrets.RC_SSO_OPS_WEBHOOK }}
+          TF_VAR_app_url: ${{ steps.config.outputs.app_url }}
+        run: terraform apply -input=false -auto-approve tfplan
