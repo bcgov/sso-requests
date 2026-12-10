@@ -1,5 +1,26 @@
 # CSS API Architect Proposal and Requirments
 
+## Internal Client Contact List
+
+```http
+GET /api/client-contact-list
+Authorization: <API_AUTH_SECRET>
+```
+
+Returns the unique, lowercase email addresses for accepted admins and members of teams with an active standard
+integration, together with members of master-realm groups whose names end in `Realm Administrator` across the dev,
+test, and prod Keycloak environments.
+
+```json
+{
+  "success": true,
+  "data": ["admin@gov.bc.ca", "realm.admin@gov.bc.ca"]
+}
+```
+
+The endpoint returns `401` if `API_AUTH_SECRET` is missing or the header does not match, and `405` for methods other
+than `GET`.
+
 ## API Token Management System
 
 - Team admin can request for an API Account through CSS App for managing gold integrations. Using the API Account credentials, the team admin can request for a token with an expiry duration
