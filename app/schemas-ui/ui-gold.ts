@@ -120,6 +120,9 @@ const getUISchema = ({
   // Only admins can use OTP.
   if (!hasAppPermission(session?.client_roles, appPermissions.ADD_RESTRICTED_IDPS)) idpHidden.push('otp');
 
+  // Only admins can use BCGOV IDIR.
+  if (!hasAppPermission(session?.client_roles, appPermissions.ADD_RESTRICTED_IDPS)) idpHidden.push('bcgovidir');
+
   // Disabling saml for DC integrations until appending pres_req_conf_id is figured out.
   if (formData?.protocol === 'saml') {
     idpsDisabled.push({ idp: 'digitalcredential', reason: '' });

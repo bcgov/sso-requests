@@ -314,7 +314,10 @@ export const getWorkflowState = async (requestWorkflowId: string): Promise<Workf
 
 /** Drops the lease so another worker (or the cron tick) can pick the workflow up at `runAfter`. */
 export const releaseWorkflow = async (requestWorkflowId: string, values: Record<string, any> = {}): Promise<void> => {
-  await updateWorkflow(requestWorkflowId, { claimedBy: null, claimedAt: null, ...values });
+  await models.requestWorkflow.update(
+    { claimedBy: null, claimedAt: null, ...values },
+    { where: { id: requestWorkflowId }, omitNull: false },
+  );
 };
 
 /**
@@ -327,7 +330,10 @@ export const releaseWorkflowIfActive = async (
 ): Promise<boolean> => {
   const [affected] = await models.requestWorkflow.update(
     { claimedBy: null, claimedAt: null, ...values },
-    { where: { id: requestWorkflowId, state: { [Op.in]: CLAIMABLE_WORKFLOW_STATES } } },
+    {
+      where: { id: requestWorkflowId, state: { [Op.in]: CLAIMABLE_WORKFLOW_STATES } },
+      omitNull: false,
+    },
   );
 
   return affected > 0;

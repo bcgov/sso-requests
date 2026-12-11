@@ -10,19 +10,19 @@ change produces the same row whichever path it came through. Rows are never upda
 
 ## Reading a row
 
-| Column                                     | Meaning                                                                                                                                                                                              |
-| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `event_code`                               | The **action**, e.g. `role-assign`. See the tables below.                                                                                                                                            |
-| `outcome`                                  | `requested`, `success`, `failure` or `superseded`.                                                                                                                                                   |
-| `operation_id`                             | Links a `requested` row to its outcome. For workflow-backed actions it is the workflow's `correlation_id`, which also appears in workflow log lines and ops alerts.                                  |
-| `parent_operation_id`                      | Set on each change in a batch (a multi-role update, a replicate, a bulk role create), pointing at the batch's own operation.                                                                         |
-| `request_id`, `team_id`, `organization_id` | The resources the event is about. None of them has a foreign key, so they keep naming a resource after it is deleted.                                                                                |
-| `workflow_id`                              | The workflow that carried a workflow-backed action.                                                                                                                                                  |
-| `target_type`, `target_id`                 | What the action was done to: `user` / `service-account` (a Keycloak username, lowercased), `app-user` (a `users` row id), `role` (a role name), `team`, `integration` (a client id), `organization`. |
-| `environment`                              | `dev`, `test` or `prod`, for actions that happen in one Keycloak environment.                                                                                                                        |
-| `actor_type`, `actor_id`                   | Who did it: `user` (an IDIR user id), `service-account` (an API account's client id) or `system` (`workflow-engine`, `p2p-callback`, `stale-user-cleanup`, `user-record-deduplication`).             |
-| `idir_userid`, `idir_user_display_name`    | Kept for existing panels; filled only when the actor is a user.                                                                                                                                      |
-| `details`                                  | Action-specific context, typed per action in `packages/audit/src/details.ts`. A failure adds `error: { message, status? }`.                                                                          |
+| Column                                     | Meaning                                                                                                                                                                                                        |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `event_code`                               | The **action**, e.g. `role-assign`. See the tables below.                                                                                                                                                      |
+| `outcome`                                  | `requested`, `success`, `failure` or `superseded`.                                                                                                                                                             |
+| `operation_id`                             | Links a `requested` row to its outcome. For workflow-backed actions it is the workflow's `correlation_id`, which also appears in workflow log lines and ops alerts.                                            |
+| `parent_operation_id`                      | Set on each change in a batch (a multi-role update, a replicate, a bulk role create), pointing at the batch's own operation.                                                                                   |
+| `request_id`, `team_id`, `organization_id` | The resources the event is about. None of them has a foreign key, so they keep naming a resource after it is deleted.                                                                                          |
+| `workflow_id`                              | The workflow that carried a workflow-backed action.                                                                                                                                                            |
+| `target_type`, `target_id`                 | What the action was done to: `user` / `service-account` (a Keycloak username, lowercased), `app-user` (a `users` row id), `role` (a role name), `team`, `integration` (a client id), `organization`.           |
+| `environment`                              | `dev`, `test` or `prod`, for actions that happen in one Keycloak environment.                                                                                                                                  |
+| `actor_type`, `actor_id`                   | Who did it: `user` (an IDIR user id), `service-account` (an API account's client id) or `system` (`workflow-engine`, `p2p-callback`, `stale-user-cleanup`, `user-record-deduplication`, `entra-key-rotation`). |
+| `idir_userid`, `idir_user_display_name`    | Kept for existing panels; filled only when the actor is a user.                                                                                                                                                |
+| `details`                                  | Action-specific context, typed per action in `packages/audit/src/details.ts`. A failure adds `error: { message, status? }`.                                                                                    |
 
 ### Outcomes
 
@@ -77,6 +77,7 @@ A batch parent ends `success` only if every child did, with `details.total`, `su
 | Action             | Meaning                                                                                                                                                                |
 | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `secret-rotate`    | A client secret was rotated (an integration's, or an API account's).                                                                                                   |
+| `entra-key-rotate` | The PS256 signing key and every tracked Entra application credential were rotated for one Keycloak environment.                                                        |
 | `credentials-view` | Installation JSON or API-account credentials were viewed. Written before they are returned, or not returned.                                                           |
 | `logs-download`    | Client logs were downloaded: `requested`, then the Loki query, then `success` (with the line `count`) or `failure`. Logs are returned only once `success` is recorded. |
 

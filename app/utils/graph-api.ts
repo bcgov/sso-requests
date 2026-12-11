@@ -48,6 +48,12 @@ export type GraphApiRequestOptions = {
   signal?: AbortSignal;
 };
 
+interface PollOptions {
+  maxAttempts?: number;
+  initialDelayMs?: number;
+  maxDelayMs?: number;
+}
+
 function getRetryDelayMs(response: AxiosResponse | undefined, retryNumber: number): number {
   const retryAfter = response?.headers['retry-after'];
 
@@ -69,6 +75,29 @@ function getRetryDelayMs(response: AxiosResponse | undefined, retryNumber: numbe
   const cap = Math.min(GRAPH_API_RETRY_INTERVAL_MS * 2 ** retryNumber, GRAPH_API_MAX_RETRY_DELAY_MS);
   return randomInt(cap / 2, cap);
 }
+
+const getGraphErrorDetails = (error: unknown) => {
+  if (!error || typeof error !== 'object' || !('response' in error)) return {};
+
+  const response = (error as { response?: AxiosResponse }).response;
+  const graphError = response?.data as {
+    error?: {
+      code?: unknown;
+      message?: unknown;
+    };
+  };
+
+  return {
+    status: response?.status,
+    code: typeof graphError?.error?.code === 'string' ? graphError.error.code : undefined,
+    message: typeof graphError?.error?.message === 'string' ? graphError.error.message : undefined,
+  };
+};
+
+const describeGraphError = (error: unknown) => {
+  const { status, code } = getGraphErrorDetails(error);
+  return [status ? `status ${status}` : undefined, code].filter(Boolean).join(', ');
+};
 
 function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -430,6 +459,7 @@ export const importIdirUser = async ({
 };
 
 export const setupEntraIntegration = async (
+  appId: string,
   appName: string,
   environment: string,
   request: IntegrationData,
@@ -442,24 +472,55 @@ export const setupEntraIntegration = async (
   divisionName: string,
 ): Promise<{ appId: string; servicePrincipalId: string; secret: KeyCredential | null }> => {
   let newCredential: KeyCredential | null = null;
+  let appReg = appId ? await getAppRegistrationByAppId(appId) : await getAppRegistration(appName);
+  const existingCreatedAt = appReg?.notes?.match(/^On: (.+)$/m)?.[1];
 
-  let appReg = await getAppRegistration(appName);
+  const notes = getApplicationNotes({
+    environment,
+    requester: request.requester || '',
+    bcgovUnitName,
+    divisionName,
+    description: request.description || '<no description provided>',
+    createdAt: existingCreatedAt ?? (appReg ? undefined : request.createdAt || new Date().toISOString()),
+  });
+
+  const kcBaseUrl = getKeycloakBaseUrlByEnvironment(environment);
+  const redirectUris = [`${kcBaseUrl}/auth/realms/bcgovidir/broker/${request.clientId}/endpoint`];
+  const homePageUri = getHomePageUrlByEnvironment(environment, request) as string;
   if (!appReg) {
-    const kcBaseUrl = getKeycloakBaseUrlByEnvironment(environment);
-    appReg = await createAppRegistration(
-      appName,
-      getHomePageUrlByEnvironment(environment, request) as string,
-      getApplicationNotes({
-        environment,
-        requester: request.requester || '',
-        bcgovUnitName,
-        divisionName: divisionName,
-        description: request.description || '<no description provided>',
-      }),
-      [`${kcBaseUrl}/auth/realms/bcgovidir/broker/${request.clientId}/endpoint`],
-    );
+    appReg = await createAppRegistration(appName, homePageUri, notes, redirectUris);
+  } else {
+    const existingRedirectUris = appReg.web?.redirectUris ?? [];
+    if (
+      appReg.displayName !== appName ||
+      appReg.notes !== notes ||
+      appReg.web?.homePageUrl !== homePageUri ||
+      existingRedirectUris.length !== redirectUris.length ||
+      redirectUris.some((uri) => !existingRedirectUris.includes(uri))
+    ) {
+      const application = {
+        displayName: appName,
+        notes,
+        web: {
+          homePageUrl: homePageUri,
+          redirectUris,
+        },
+      } as Application;
+
+      const appId = appReg.appId as string;
+      await updateAppRegistration(appReg.id as string, application);
+      appReg = await waitForGraphCondition(
+        () => getAppRegistrationByAppId(appId),
+        (result) => isAppRegistrationUpdated(application, result),
+      );
+    }
   }
 
+  if (!appReg) {
+    throw new Error(`Unable to create or retrieve the Entra application registration ${appName}`);
+  }
+
+  const registrationAppId = appReg.appId as string;
   const keyCredThumbprint = computeThumbprint(kcCert.certificateRawBase64);
 
   const keyCredExists = appReg.keyCredentials?.some((kc) => kc.customKeyIdentifier === keyCredThumbprint) || false;
@@ -471,29 +532,53 @@ export const setupEntraIntegration = async (
       kcCert.certificateRawBase64,
       keyCredThumbprint,
     );
-  } else newCredential = appReg.keyCredentials?.find((kc) => kc.customKeyIdentifier === keyCredThumbprint) || null;
+  } else {
+    newCredential = appReg.keyCredentials?.find((kc) => kc.customKeyIdentifier === keyCredThumbprint) || null;
+  }
 
   let servicePrincipal = await getServicePrincipal(appReg.appId as string);
 
   if (!servicePrincipal) {
-    servicePrincipal = await createServicePrincipal(
-      appReg.appId as string,
-      getApplicationNotes({
-        environment,
-        requester: request.requester || '',
-        bcgovUnitName,
-        divisionName: divisionName,
-        description: request.description || '<no description provided>',
-      }),
-      getHomePageUrlByEnvironment(environment, request) as string,
+    servicePrincipal = await createServicePrincipal(appReg.appId as string, notes, homePageUri);
+  } else if (
+    servicePrincipal.displayName !== appName ||
+    servicePrincipal.notes !== notes ||
+    servicePrincipal.homepage !== homePageUri
+  ) {
+    const sp = {
+      displayName: appName,
+      notes,
+      homepage: homePageUri,
+    };
+    await updateServicePrincipal(servicePrincipal.id!, {
+      displayName: appName,
+      notes,
+      homepage: homePageUri,
+    });
+    servicePrincipal = await waitForGraphCondition(
+      () => getServicePrincipal(appReg.appId as string),
+      (result) =>
+        result !== null &&
+        result.displayName === sp.displayName &&
+        result.notes === sp.notes &&
+        result.homepage === sp.homepage,
     );
   }
 
+  if (!servicePrincipal) {
+    throw new Error(`Unable to create or retrieve the Entra service principal for ${appName}`);
+  }
+
   if (servicePrincipal?.id) {
-    const assignedPolicies = await getAssignedClaimMappingPolicies(servicePrincipal.id);
+    const servicePrincipalId = servicePrincipal.id;
+    const assignedPolicies = await getAssignedClaimMappingPolicies(servicePrincipalId);
 
     if (!assignedPolicies.some((policy: ClaimsMappingPolicy) => policy.id === ENTRA_CUSTOM_CLAIM_MAPPING_POLICY_ID)) {
-      await assignClaimMappingPolicy(servicePrincipal.id, ENTRA_CUSTOM_CLAIM_MAPPING_POLICY_ID);
+      await assignClaimMappingPolicy(servicePrincipalId, ENTRA_CUSTOM_CLAIM_MAPPING_POLICY_ID);
+      await waitForGraphCondition(
+        () => getAssignedClaimMappingPolicies(servicePrincipalId),
+        (policies) => policies.some((policy) => policy.id === ENTRA_CUSTOM_CLAIM_MAPPING_POLICY_ID),
+      );
     }
   }
 
@@ -503,11 +588,22 @@ export const setupEntraIntegration = async (
         acceptMappedClaims: true,
       },
     });
+    await waitForGraphCondition(
+      () => getAppRegistrationByAppId(registrationAppId),
+      (result) => result?.api?.acceptMappedClaims === true,
+    );
   }
 
   const appRoleAssignments = await getAppRoleAssignments(appReg.appId as string);
 
-  if (appRoleAssignments.length === 0) {
+  if (
+    !appRoleAssignments.some(
+      (assignment) =>
+        assignment.principalId === ENTRA_SYNCED_IDIR_USERS_GROUP_ID &&
+        assignment.appRoleId === ENTRA_DEFAULT_APP_ROLE_ID &&
+        assignment.resourceId === servicePrincipal.id,
+    )
+  ) {
     // Grant access to login only for synced IDIR users
     await grantAppRoleAssignment(
       appReg.appId as string,
@@ -515,23 +611,50 @@ export const setupEntraIntegration = async (
       ENTRA_SYNCED_IDIR_USERS_GROUP_ID,
       ENTRA_DEFAULT_APP_ROLE_ID,
     );
+    await waitForGraphCondition(
+      () => getAppRoleAssignments(appReg.appId as string),
+      (assignments) =>
+        assignments.some(
+          (assignment) =>
+            assignment.principalId === ENTRA_SYNCED_IDIR_USERS_GROUP_ID &&
+            assignment.appRoleId === ENTRA_DEFAULT_APP_ROLE_ID &&
+            assignment.resourceId === servicePrincipal.id,
+        ),
+    );
   }
 
   const grantedScopePermissions = await getGrantedScopePermissions(servicePrincipal.id!);
 
   const scopesRequired = 'openid profile email';
+  const requiredScopeSet = new Set(scopesRequired.split(/\s+/));
+
+  const graphServicePrincipal = await getServicePrincipal(ENTRA_GRAPH_API_APPLICATION_ID as string);
+
+  if (!graphServicePrincipal) {
+    throw new Error('Unable to find the Microsoft Graph API service principal');
+  }
 
   if (
-    grantedScopePermissions.length === 0 ||
-    !grantedScopePermissions.some((permission) => permission.scope === scopesRequired)
+    !grantedScopePermissions.some(
+      (permission) =>
+        permission.clientId === servicePrincipal.id &&
+        permission.resourceId === graphServicePrincipal.id &&
+        permission.consentType === 'AllPrincipals' &&
+        Array.from(requiredScopeSet).every((scope) => permission.scope?.split(/\s+/).includes(scope)),
+    )
   ) {
-    const graphServicePrincipal = await getServicePrincipal(ENTRA_GRAPH_API_APPLICATION_ID as string);
-
-    if (!graphServicePrincipal) {
-      throw new Error('Unable to find the Microsoft Graph API service principal');
-    }
-
     await grantScopePermissions(servicePrincipal.id!, graphServicePrincipal.id as string, scopesRequired);
+    await waitForGraphCondition(
+      () => getGrantedScopePermissions(servicePrincipal.id!),
+      (permissions) =>
+        permissions.some(
+          (permission) =>
+            permission.clientId === servicePrincipal.id &&
+            permission.resourceId === graphServicePrincipal.id &&
+            permission.consentType === 'AllPrincipals' &&
+            Array.from(requiredScopeSet).every((scope) => permission.scope?.split(/\s+/).includes(scope)),
+        ),
+    );
   }
 
   return {
@@ -541,47 +664,9 @@ export const setupEntraIntegration = async (
   };
 };
 
-export const updateEntraIntegration = async (
-  appId: string,
-  servicePrincipalId: string,
-  appName: string,
-  request: IntegrationData,
-  environment: string,
-  bcgovUnitName: string,
-  divisionName: string,
-): Promise<void> => {
-  const notes = getApplicationNotes({
-    environment,
-    requester: request.requester || '',
-    bcgovUnitName,
-    divisionName,
-    description: request.description || '<no description provided>',
-  });
-  const appRegistration = await getAppRegistrationByAppId(appId);
-  if (!appRegistration) {
-    throw new Error(`No application registration found for app ${appName}`);
-  }
-  if (appRegistration.displayName !== appName || appRegistration.notes !== notes) {
-    await updateAppRegistration(appRegistration.id as string, {
-      displayName: appName,
-      notes,
-    });
-
-    const servicePrincipal = await getServicePrincipal(appId);
-
-    if (!servicePrincipal) {
-      throw new Error(`No service principal found for app ${appName}`);
-    }
-
-    await updateServicePrincipal(servicePrincipalId, {
-      notes,
-    });
-  }
-};
-
-export const updateAppRegistration = async (id: string, application: Application): Promise<Application> => {
+export const updateAppRegistration = async (id: string, application: Application): Promise<void> => {
   try {
-    return await callAzureGraphApi(`${MS_GRAPH_URL}/${MS_GRAPH_API_VERSION}/applications/${id}`, {
+    await callAzureGraphApi(`${MS_GRAPH_URL}/${MS_GRAPH_API_VERSION}/applications/${id}`, {
       method: 'PATCH',
       data: application,
     });
@@ -589,6 +674,45 @@ export const updateAppRegistration = async (id: string, application: Application
     log.error({ err: error }, 'updateAppRegistration failed');
     throw new Error('Unable to update the Entra application registration');
   }
+};
+
+const isAppRegistrationUpdated = (appReg: Application, updatedAppReg: Application | null) => {
+  if (!updatedAppReg) return false;
+
+  const expectedRedirectUris = appReg.web?.redirectUris ?? [];
+  const actualRedirectUris = updatedAppReg.web?.redirectUris ?? [];
+
+  return (
+    appReg.displayName === updatedAppReg.displayName &&
+    appReg.notes === updatedAppReg.notes &&
+    appReg.web?.homePageUrl === updatedAppReg.web?.homePageUrl &&
+    expectedRedirectUris.length === actualRedirectUris.length &&
+    expectedRedirectUris.every((uri) => actualRedirectUris.includes(uri))
+  );
+};
+
+export const waitForGraphCondition = async <T>(
+  fn: () => Promise<T>,
+  predicate: (result: T) => boolean,
+  options: PollOptions = {},
+) => {
+  const { maxAttempts = 10, initialDelayMs = 1000, maxDelayMs = 15000 } = options;
+
+  let attempt = 0;
+  let delay = initialDelayMs;
+
+  while (attempt < maxAttempts) {
+    const result = await fn();
+    if (predicate(result)) {
+      return result;
+    }
+    attempt++;
+    if (attempt < maxAttempts) {
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      delay = Math.min(delay * 2, maxDelayMs);
+    }
+  }
+  throw new Error('Condition not met within the maximum number of attempts');
 };
 
 export const createAppRegistration = async (
@@ -643,7 +767,7 @@ export const getAppRegistration = async (appName: string): Promise<Application |
         method: 'GET',
       },
     );
-    return response.value && response.value.length > 0 ? response.value[0] : null;
+    return response.value?.find((application: Application) => application.displayName === appName) ?? null;
   } catch (error) {
     log.error({ err: error }, 'getAppRegistration failed');
     throw new Error('Unable to retrieve the Entra application registration');
@@ -653,10 +777,13 @@ export const getAppRegistration = async (appName: string): Promise<Application |
 export const getAppRegistrationByAppId = async (appId: string): Promise<Application | null> => {
   try {
     // Alternate-key addressing returns the entity itself, not an OData collection.
-    const response = await callAzureGraphApi(`${MS_GRAPH_URL}/${MS_GRAPH_API_VERSION}/applications(appId='${appId}')`, {
-      method: 'GET',
-    });
-    return response?.id ? response : null;
+    const response = await callAzureGraphApi(
+      `${MS_GRAPH_URL}/${MS_GRAPH_API_VERSION}/applications?$filter=appId eq '${appId}'`,
+      {
+        method: 'GET',
+      },
+    );
+    return response.value && response.value.length > 0 ? response.value[0] : null;
   } catch (error) {
     log.error({ err: error }, 'getAppRegistrationByAppId failed');
     throw new Error('Unable to retrieve the Entra application registration by appId ' + appId);
@@ -688,18 +815,21 @@ export const createServicePrincipal = async (
 export const updateServicePrincipal = async (
   servicePrincipalId: string,
   servicePrincipal: ServicePrincipal,
-): Promise<ServicePrincipal> => {
+): Promise<void> => {
+  if (!servicePrincipalId) {
+    throw new Error('Unable to update the Entra service principal: object ID is missing');
+  }
+
   try {
-    if (!servicePrincipal) {
-      throw new Error('Service principal not found');
-    }
-    return await callAzureGraphApi(`${MS_GRAPH_URL}/${MS_GRAPH_API_VERSION}/servicePrincipals/${servicePrincipalId}`, {
+    await callAzureGraphApi(`${MS_GRAPH_URL}/${MS_GRAPH_API_VERSION}/servicePrincipals/${servicePrincipalId}`, {
       method: 'PATCH',
       data: servicePrincipal,
     });
   } catch (error) {
-    log.error({ err: error }, 'updateServicePrincipal failed');
-    throw new Error('Unable to update the Entra service principal');
+    const graphError = getGraphErrorDetails(error);
+    log.error({ err: error, servicePrincipalId, ...graphError }, 'updateServicePrincipal failed');
+    const detail = describeGraphError(error);
+    throw new Error(`Unable to update the Entra service principal${detail ? `: ${detail}` : ''}`, { cause: error });
   }
 };
 
@@ -731,17 +861,19 @@ export const deleteServicePrincipal = async (servicePrincipalId: string): Promis
 
 export const addServicePrincipalOwners = async (servicePrincipalId: string, ownerIds: string[]): Promise<void> => {
   try {
-    for (const ownerId of ownerIds) {
-      await callAzureGraphApi(
-        `${MS_GRAPH_URL}/${MS_GRAPH_API_VERSION}/servicePrincipals/${servicePrincipalId}/owners/$ref`,
-        {
-          method: 'POST',
-          data: {
-            '@odata.id': `${MS_GRAPH_URL}/${MS_GRAPH_API_VERSION}/directoryObjects/${ownerId}`,
+    await Promise.all(
+      ownerIds.map((ownerId) =>
+        callAzureGraphApi(
+          `${MS_GRAPH_URL}/${MS_GRAPH_API_VERSION}/servicePrincipals/${servicePrincipalId}/owners/$ref`,
+          {
+            method: 'POST',
+            data: {
+              '@odata.id': `${MS_GRAPH_URL}/${MS_GRAPH_API_VERSION}/directoryObjects/${ownerId}`,
+            },
           },
-        },
-      );
-    }
+        ),
+      ),
+    );
   } catch (error) {
     log.error({ err: error }, 'addServicePrincipalOwners failed');
     throw new Error(`Unable to add owners to the service principal with ID: ${servicePrincipalId}`);
@@ -796,15 +928,22 @@ export async function addKeyCredential(
   try {
     const newCredential = buildKeyCredential(appReg.displayName as string, certPem, certRawBase64, keycloakKid);
 
-    // Graph replaces the whole collection, so existing credentials have to be sent back with it.
-    const existingCreds: KeyCredential[] = (appReg.keyCredentials ?? []).filter(
-      (kc: any) => kc.customKeyIdentifier !== newCredential.customKeyIdentifier,
-    );
-    existingCreds.push(newCredential);
+    if ((appReg.keyCredentials ?? []).length > 0) {
+      throw new Error(
+        'Cannot safely add a key credential to an application with existing credentials; replace the full credential set with certificate bytes instead',
+      );
+    }
 
     await updateAppRegistration(appReg.id!, {
-      keyCredentials: existingCreds,
+      keyCredentials: [newCredential],
     });
+    await waitForGraphCondition(
+      () => getAppRegistrationByAppId(appReg.appId as string),
+      (updatedAppReg) =>
+        updatedAppReg?.keyCredentials?.some(
+          (credential) => credential.customKeyIdentifier === newCredential.customKeyIdentifier,
+        ) === true,
+    );
     return newCredential;
   } catch (error) {
     log.error({ err: error }, 'addKeyCredential failed');

@@ -499,4 +499,4 @@ export const ENTRA_GRAPH_API_APPLICATION_ID = '00000003-0000-0000-c000-000000000
 
 // IdPs only an admin may add. Removing one, or keeping one that is already
 // there, is a plain edit.
-export const RESTRICTED_IDPS = ['githubpublic', 'otp'];
+export const RESTRICTED_IDPS = ['githubpublic', 'otp', 'bcgovidir'];

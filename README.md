@@ -1,4 +1,4 @@
-# Common Hosted Single Sign-On
+# Common Hosted Single Sign-On (CSS)
 
 ![Lifecycle:Stable](https://img.shields.io/badge/Lifecycle-Stable-97ca00) [![codecov](https://codecov.io/gh/bcgov/sso-requests/graph/badge.svg?token=CAJYE46GZV)](https://codecov.io/gh/bcgov/sso-requests)
 

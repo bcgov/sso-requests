@@ -119,8 +119,8 @@ jobs:
           BCSC_INITIAL_ACCESS_TOKEN_TEST: ${{ secrets.BCSC_INITIAL_ACCESS_TOKEN_SIT }}
           BCSC_INITIAL_ACCESS_TOKEN_PROD: ${{ secrets.BCSC_INITIAL_ACCESS_TOKEN_SIT }}
           REDIS_HOST: ${{ secrets.DEV_REDIS_HOST }}
-          P2P_CLIENT_ID: ${{ secrets.DEV_SDX_CLIENT_ID }}
-          P2P_CLIENT_SECRET: ${{ secrets.DEV_SDX_CLIENT_SECRET }}
+          P2P_CLIENT_ID: ${{ secrets.DEV_P2P_CLIENT_ID }}
+          P2P_CLIENT_SECRET: ${{ secrets.DEV_P2P_CLIENT_SECRET }}
           RAG_CLIENT_ID: ${{ secrets.DEV_RAG_CLIENT_ID }}
           RAG_CLIENT_SECRET: ${{ secrets.DEV_RAG_CLIENT_SECRET }}
           MS_GRAPH_API_CLIENT_ID: ${{ secrets.DEV_MS_GRAPH_API_CLIENT_ID }}
@@ -187,8 +187,8 @@ jobs:
           BCSC_INITIAL_ACCESS_TOKEN_TEST: ${{ secrets.BCSC_INITIAL_ACCESS_TOKEN_TEST }}
           BCSC_INITIAL_ACCESS_TOKEN_PROD: ${{ secrets.BCSC_INITIAL_ACCESS_TOKEN_TEST }}
           REDIS_HOST: ${{ secrets.TEST_REDIS_HOST }}
-          P2P_CLIENT_ID: ${{ secrets.TEST_SDX_CLIENT_ID }}
-          P2P_CLIENT_SECRET: ${{ secrets.TEST_SDX_CLIENT_SECRET }}
+          P2P_CLIENT_ID: ${{ secrets.TEST_P2P_CLIENT_ID }}
+          P2P_CLIENT_SECRET: ${{ secrets.TEST_P2P_CLIENT_SECRET }}
           RAG_CLIENT_ID: ${{ secrets.TEST_RAG_CLIENT_ID }}
           RAG_CLIENT_SECRET: ${{ secrets.TEST_RAG_CLIENT_SECRET }}
           MS_GRAPH_API_CLIENT_ID: ${{ secrets.DEV_MS_GRAPH_API_CLIENT_ID }}
@@ -203,7 +203,7 @@ jobs:
           NEXT_PUBLIC_SSO_CONFIGURATION_ENDPOINT=https://test.loginproxy.gov.bc.ca/auth/realms/standard/.well-known/openid-configuration
           NEXT_PUBLIC_APP_URL=https://sso-requests-test.apps.gold.devops.gov.bc.ca
           NEXT_PUBLIC_INCLUDE_P2P_SERVICES=false
-          NEXT_PUBLIC_INCLUDE_BCGOVIDIR=false
+          NEXT_PUBLIC_INCLUDE_BCGOVIDIR=true
 
           API_AUTH_SECRET=$API_AUTH_SECRET
           GRAFANA_API_TOKEN=$GRAFANA_API_TOKEN
@@ -254,8 +254,8 @@ jobs:
           BCSC_INITIAL_ACCESS_TOKEN_TEST: ${{ secrets.BCSC_INITIAL_ACCESS_TOKEN_TEST }}
           BCSC_INITIAL_ACCESS_TOKEN_PROD: ${{ secrets.BCSC_INITIAL_ACCESS_TOKEN_PROD }}
           REDIS_HOST: ${{ secrets.PROD_REDIS_HOST }}
-          P2P_CLIENT_ID: ${{ secrets.PROD_SDX_CLIENT_ID }}
-          P2P_CLIENT_SECRET: ${{ secrets.PROD_SDX_CLIENT_SECRET }}
+          P2P_CLIENT_ID: ${{ secrets.PROD_P2P_CLIENT_ID }}
+          P2P_CLIENT_SECRET: ${{ secrets.PROD_P2P_CLIENT_SECRET }}
           RAG_CLIENT_ID: ${{ secrets.PROD_RAG_CLIENT_ID }}
           RAG_CLIENT_SECRET: ${{ secrets.PROD_RAG_CLIENT_SECRET }}
           MS_GRAPH_API_CLIENT_ID: ${{ secrets.PROD_MS_GRAPH_API_CLIENT_ID }}
@@ -271,7 +271,7 @@ jobs:
           NEXT_PUBLIC_SSO_CONFIGURATION_ENDPOINT=https://loginproxy.gov.bc.ca/auth/realms/standard/.well-known/openid-configuration
           NEXT_PUBLIC_APP_URL=https://sso-requests.apps.gold.devops.gov.bc.ca
           NEXT_PUBLIC_INCLUDE_P2P_SERVICES=false
-          NEXT_PUBLIC_INCLUDE_BCGOVIDIR=false
+          NEXT_PUBLIC_INCLUDE_BCGOVIDIR=true
 
           API_AUTH_SECRET=$API_AUTH_SECRET
           GRAFANA_API_TOKEN=$GRAFANA_API_TOKEN

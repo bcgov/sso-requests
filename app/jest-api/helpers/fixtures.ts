@@ -168,7 +168,7 @@ export const getUpdateIntegrationData = (args: {
   const {
     projectName = args.integration.projectName,
     envs = (args?.integration?.environments as string[])?.length > 1 ? args.integration.environments : ['dev'],
-    identityProviders = (args?.integration?.devIdps as string[])?.length > 1 ? args.integration.devIdps : ['bcgovidir'],
+    identityProviders = (args?.integration?.devIdps as string[])?.length > 1 ? args.integration.devIdps : ['azureidir'],
     protocol = args.integration.protocol || 'oidc',
     authType = args.integration.authType || 'browser-login',
     publicAccess = args.integration.publicAccess || true,

@@ -257,6 +257,26 @@ describe('create/manage integration by authenticated user', () => {
       ]);
     });
 
+    it('allows removal-only cleanup for a user whose IdP is no longer on the integration', async () => {
+      createMockAuth(TEAM_ADMIN_IDIR_USERID_01, TEAM_ADMIN_IDIR_EMAIL_01);
+      mockTarget(['stale-role']);
+
+      const result = await putUserRoles({
+        username: 'stale-user@removed-idp',
+        remove: ['stale-role'],
+      });
+
+      expect(result.status).toBe(200);
+      expect(resolveUserRoleMappingTarget).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          username: 'stale-user@removed-idp',
+          roleNames: ['stale-role'],
+          allowInactiveIdp: true,
+        }),
+      );
+    });
+
     it('reports the changes that failed and records them as failures', async () => {
       createMockAuth(TEAM_ADMIN_IDIR_USERID_01, TEAM_ADMIN_IDIR_EMAIL_01);
       mockTarget([], ['role-a']);
