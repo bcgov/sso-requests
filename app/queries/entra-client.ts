@@ -13,6 +13,20 @@ export const getEntraClientByRequestId = async (
   });
 };
 
+export const getEntraApplicationNames = async (requestId: number) => {
+  const environmentOrder = ['dev', 'test', 'prod'];
+  const clients = (await models.entraClient.findAll({
+    where: { requestId },
+    attributes: ['appName', 'environment'],
+    raw: true,
+  })) as Array<{ appName: string | null; environment: string }>;
+
+  return clients
+    .filter((client) => !!client.appName)
+    .sort((left, right) => environmentOrder.indexOf(left.environment) - environmentOrder.indexOf(right.environment))
+    .map((client) => client.appName as string);
+};
+
 export const saveEntraClient = async (
   data: {
     appName: string;

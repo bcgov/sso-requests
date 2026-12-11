@@ -99,7 +99,7 @@ import { getKeycloakClientsByEnv } from './keycloak';
 import { hasAppPermission, appPermissions, commonPermissionsForAppRoles } from '@app/utils/authorize';
 import { doSkipPrivacyZoneScope } from '@app/queries/custom-requests';
 import { createP2pRequest, revokeP2pAccess } from './p2p-services';
-import { getEntraClientByRequestId, saveEntraClient } from '@app/queries/entra-client';
+import { getEntraApplicationNames, getEntraClientByRequestId, saveEntraClient } from '@app/queries/entra-client';
 import { audit } from '@app/queries/event';
 import { EnqueueResult, enqueueRequestWorkflow, executeEnqueuedWorkflow } from '@app/workflow/request-workflow';
 import { countApplyOutcomes, recordAdoptedSubmission, workflowEventScope } from '@app/workflow/audit';
@@ -964,6 +964,7 @@ export const deleteRequest = async (session: Session, user: User, id: number) =>
       await revokeP2pAccess(session, current, 'integration-deleted');
     }
 
+    const entraApplications = await getEntraApplicationNames(id);
     current.status = transition.to;
 
     let enqueued: EnqueuedIntegrationWorkflow;
@@ -977,7 +978,7 @@ export const deleteRequest = async (session: Session, user: User, id: number) =>
     const integration = result.get({ plain: true });
 
     const emailCode = EMAILS.DELETE_INTEGRATION_SUBMITTED;
-    const emailData = { integration };
+    const emailData = { integration, entraApplications: entraApplications.join(', ') || undefined };
 
     await sendTemplate(emailCode, emailData);
 

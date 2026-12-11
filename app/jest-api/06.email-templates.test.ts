@@ -15,6 +15,7 @@ import { cleanUpDatabaseTables } from './helpers/utils';
 import { createMockAuth } from './mocks/authenticate';
 
 const MOCK_PRIVACY_ZONE_URI = 'zone';
+const MOCK_ENTRA_APPLICATIONS = 'CITZ-TD-Test-1-Dev';
 
 jest.mock('@app/shared/templates/helpers', () => {
   const original = jest.requireActual('@app/shared/templates/helpers');
@@ -60,7 +61,10 @@ describe('Email template snapshots', () => {
   });
 
   it('Should return the expected email for CREATE_INTEGRATION_APPLIED', async () => {
-    const rendered = await renderTemplate(EMAILS.CREATE_INTEGRATION_APPLIED, { integration: formDataDev });
+    const rendered = await renderTemplate(EMAILS.CREATE_INTEGRATION_APPLIED, {
+      integration: formDataDev,
+      entraApplications: MOCK_ENTRA_APPLICATIONS,
+    });
     expect(rendered.subject).toMatchSnapshot();
     expect(rendered.body).toMatchSnapshot();
   });
@@ -68,6 +72,7 @@ describe('Email template snapshots', () => {
   it('Should return the expected email for CREATE_INTEGRATION_APPLIED - no browser login', async () => {
     const rendered = await renderTemplate(EMAILS.CREATE_INTEGRATION_APPLIED, {
       integration: { ...formDataDev, authType: 'service-account' },
+      entraApplications: MOCK_ENTRA_APPLICATIONS,
     });
 
     expect(rendered.subject).toMatchSnapshot();
@@ -77,6 +82,7 @@ describe('Email template snapshots', () => {
   it('Should return the expected email for CREATE_INTEGRATION_APPLIED - w/ unapproved BCeID prod', async () => {
     const rendered = await renderTemplate(EMAILS.CREATE_INTEGRATION_APPLIED, {
       integration: { ...formDataDev },
+      entraApplications: MOCK_ENTRA_APPLICATIONS,
       waitingBceidProdApproval: true,
       waitingGithubProdApproval: false,
     });
@@ -88,6 +94,7 @@ describe('Email template snapshots', () => {
   it('Should return the expected email for CREATE_INTEGRATION_APPLIED - w/ unapproved GitHub prod', async () => {
     const rendered = await renderTemplate(EMAILS.CREATE_INTEGRATION_APPLIED, {
       integration: { ...formDataDev },
+      entraApplications: MOCK_ENTRA_APPLICATIONS,
       waitingBceidProdApproval: false,
       waitingGithubProdApproval: true,
     });
@@ -99,6 +106,7 @@ describe('Email template snapshots', () => {
   it('Should return the expected email for CREATE_INTEGRATION_APPLIED - w/ unapproved Social prod', async () => {
     const rendered = await renderTemplate(EMAILS.CREATE_INTEGRATION_APPLIED, {
       integration: { ...formDataDev },
+      entraApplications: MOCK_ENTRA_APPLICATIONS,
       waitingSocialProdApproval: true,
     });
 
@@ -109,6 +117,7 @@ describe('Email template snapshots', () => {
   it('Should return the expected email for CREATE_INTEGRATION_APPLIED - w/ unapproved BCeID & GitHub prod', async () => {
     const rendered = await renderTemplate(EMAILS.CREATE_INTEGRATION_APPLIED, {
       integration: { ...formDataDev },
+      entraApplications: MOCK_ENTRA_APPLICATIONS,
       waitingBceidProdApproval: true,
       waitingGithubProdApproval: true,
     });
@@ -138,7 +147,10 @@ describe('Email template snapshots', () => {
   });
 
   it('Should return the expected email for UPDATE_INTEGRATION_APPLIED', async () => {
-    const rendered = await renderTemplate(EMAILS.UPDATE_INTEGRATION_APPLIED, { integration: formDataDev });
+    const rendered = await renderTemplate(EMAILS.UPDATE_INTEGRATION_APPLIED, {
+      integration: formDataDev,
+      entraApplications: MOCK_ENTRA_APPLICATIONS,
+    });
     expect(rendered.subject).toMatchSnapshot();
     expect(rendered.body).toMatchSnapshot();
   });
@@ -146,6 +158,7 @@ describe('Email template snapshots', () => {
   it('Should return the expected email for PROD_APPROVED w/ BCeID', async () => {
     const rendered = await renderTemplate(EMAILS.PROD_APPROVED, {
       integration: formDataDev,
+      entraApplications: MOCK_ENTRA_APPLICATIONS,
       type: 'BCeID',
       environment: 'production',
     });
@@ -156,6 +169,7 @@ describe('Email template snapshots', () => {
   it('Should return the expected email for PROD_APPROVED w/ GitHub', async () => {
     const rendered = await renderTemplate(EMAILS.PROD_APPROVED, {
       integration: formDataDev,
+      entraApplications: MOCK_ENTRA_APPLICATIONS,
       type: 'GitHub',
       environment: 'production',
     });
@@ -174,7 +188,10 @@ describe('Email template snapshots', () => {
   });
 
   it('Should return the expected email for DELETE_INTEGRATION_SUBMITTED', async () => {
-    const rendered = await renderTemplate(EMAILS.DELETE_INTEGRATION_SUBMITTED, { integration: formDataDev });
+    const rendered = await renderTemplate(EMAILS.DELETE_INTEGRATION_SUBMITTED, {
+      integration: formDataDev,
+      entraApplications: MOCK_ENTRA_APPLICATIONS,
+    });
     expect(rendered.subject).toMatchSnapshot();
     expect(rendered.body).toMatchSnapshot();
   });

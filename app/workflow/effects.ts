@@ -17,14 +17,8 @@ import {
 import { audit } from '@app/queries/event';
 import { Environment, roleOperation } from '@sso/audit';
 import { WorkflowRecord } from './types';
-import {
-  usesBceid,
-  usesBcgovIdir,
-  usesBcServicesCard,
-  usesGithub,
-  usesOTP,
-  usesSocial,
-} from '@app/helpers/integration';
+import { usesBceid, usesBcServicesCard, usesGithub, usesOTP, usesSocial } from '@app/helpers/integration';
+import { getEntraApplicationNames } from '@app/queries/entra-client';
 
 /**
  * Side effects invoked by workflow steps. These live outside the controller so the workflow module graph
@@ -96,6 +90,8 @@ export const updatePlannedIntegration = async (integration: IntegrationData, add
     if (isApproval && approvalType) {
       await sendTemplate(EMAILS.PROD_APPROVED, approvals[approvalType as keyof typeof approvals]);
     } else {
+      const entraApplications = await getEntraApplicationNames(integration.id as number);
+
       const emailCode = isUpdate ? EMAILS.UPDATE_INTEGRATION_APPLIED : EMAILS.CREATE_INTEGRATION_APPLIED;
       await sendTemplate(emailCode, {
         integration,
@@ -105,6 +101,7 @@ export const updatePlannedIntegration = async (integration: IntegrationData, add
         waitingSocialProdApproval,
         waitingOTPProdApproval,
         addingProd,
+        entraApplications: entraApplications.join(', ') || undefined,
       });
     }
   }

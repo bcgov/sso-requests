@@ -7,6 +7,7 @@ exports[`Email template snapshots Should return the expected email for CREATE_IN
 <p>Your SSO request ID 1 is ready to use. </p>
 <p>Below is a summary of your integration request details:</p>
 <strong>Project name: </strong>test<br />
+<strong>Entra Applications: </strong>CITZ-TD-Test-1-Dev<br />
 <strong>BC Government Unit: </strong>Mocked BC Gov Unit<br />
 <strong>Branch/Division: </strong>Mocked Division<br />
 <strong>Description: </strong>Test description<br />
@@ -178,6 +179,7 @@ exports[`Email template snapshots Should return the expected email for CREATE_IN
 <strong>Project name: </strong>test<br />
 <strong>Primary End Users: </strong>None Selected<br />
 <strong>Identity Providers: </strong>BCGOV IDIR<br />
+<strong>Entra Applications: </strong>CITZ-TD-Test-1-Dev<br />
 <strong>BC Government Unit: </strong>Mocked BC Gov Unit<br />
 <strong>Branch/Division: </strong>Mocked Division<br />
 <strong>Description: </strong>Test description<br />
@@ -235,6 +237,7 @@ exports[`Email template snapshots Should return the expected email for CREATE_IN
 <strong>Project name: </strong>test<br />
 <strong>Primary End Users: </strong>None Selected<br />
 <strong>Identity Providers: </strong>BCGOV IDIR<br />
+<strong>Entra Applications: </strong>CITZ-TD-Test-1-Dev<br />
 <strong>BC Government Unit: </strong>Mocked BC Gov Unit<br />
 <strong>Branch/Division: </strong>Mocked Division<br />
 <strong>Description: </strong>Test description<br />
@@ -290,6 +293,7 @@ exports[`Email template snapshots Should return the expected email for CREATE_IN
 <strong>Project name: </strong>test<br />
 <strong>Primary End Users: </strong>None Selected<br />
 <strong>Identity Providers: </strong>BCGOV IDIR<br />
+<strong>Entra Applications: </strong>CITZ-TD-Test-1-Dev<br />
 <strong>BC Government Unit: </strong>Mocked BC Gov Unit<br />
 <strong>Branch/Division: </strong>Mocked Division<br />
 <strong>Description: </strong>Test description<br />
@@ -347,6 +351,7 @@ exports[`Email template snapshots Should return the expected email for CREATE_IN
 <strong>Project name: </strong>test<br />
 <strong>Primary End Users: </strong>None Selected<br />
 <strong>Identity Providers: </strong>BCGOV IDIR<br />
+<strong>Entra Applications: </strong>CITZ-TD-Test-1-Dev<br />
 <strong>BC Government Unit: </strong>Mocked BC Gov Unit<br />
 <strong>Branch/Division: </strong>Mocked Division<br />
 <strong>Description: </strong>Test description<br />
@@ -403,6 +408,7 @@ exports[`Email template snapshots Should return the expected email for CREATE_IN
 <strong>Project name: </strong>test<br />
 <strong>Primary End Users: </strong>None Selected<br />
 <strong>Identity Providers: </strong>BCGOV IDIR<br />
+<strong>Entra Applications: </strong>CITZ-TD-Test-1-Dev<br />
 <strong>BC Government Unit: </strong>Mocked BC Gov Unit<br />
 <strong>Branch/Division: </strong>Mocked Division<br />
 <strong>Description: </strong>Test description<br />
@@ -507,6 +513,7 @@ exports[`Email template snapshots Should return the expected email for DELETE_IN
 <strong>Project name: </strong>test<br />
 <strong>Primary End Users: </strong>None Selected<br />
 <strong>Identity Providers: </strong>BCGOV IDIR<br />
+<strong>Entra Applications: </strong>CITZ-TD-Test-1-Dev<br />
 <strong>BC Government Unit: </strong>Mocked BC Gov Unit<br />
 <strong>Branch/Division: </strong>Mocked Division<br />
 <strong>Description: </strong>Test description<br />
@@ -625,6 +632,7 @@ exports[`Email template snapshots Should return the expected email for PROD_APPR
 <strong>Project name: </strong>test<br />
 <strong>Primary End Users: </strong>None Selected<br />
 <strong>Identity Providers: </strong>BCGOV IDIR<br />
+<strong>Entra Applications: </strong>CITZ-TD-Test-1-Dev<br />
 <strong>BC Government Unit: </strong>Mocked BC Gov Unit<br />
 <strong>Branch/Division: </strong>Mocked Division<br />
 <strong>Description: </strong>Test description<br />
@@ -679,6 +687,7 @@ exports[`Email template snapshots Should return the expected email for PROD_APPR
 <strong>Project name: </strong>test<br />
 <strong>Primary End Users: </strong>None Selected<br />
 <strong>Identity Providers: </strong>BCGOV IDIR<br />
+<strong>Entra Applications: </strong>CITZ-TD-Test-1-Dev<br />
 <strong>BC Government Unit: </strong>Mocked BC Gov Unit<br />
 <strong>Branch/Division: </strong>Mocked Division<br />
 <strong>Description: </strong>Test description<br />
@@ -855,6 +864,7 @@ exports[`Email template snapshots Should return the expected email for UPDATE_IN
 <blockquote><strong>Project name: </strong>test<br />
 <strong>Primary End Users: </strong>None Selected<br />
 <strong>Identity Providers: </strong>BCGOV IDIR<br />
+<strong>Entra Applications: </strong>CITZ-TD-Test-1-Dev<br />
 <strong>BC Government Unit: </strong>Mocked BC Gov Unit<br />
 <strong>Branch/Division: </strong>Mocked Division<br />
 <strong>Description: </strong>Test description<br />
