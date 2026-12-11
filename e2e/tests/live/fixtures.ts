@@ -36,6 +36,11 @@ export const test = base.extend<Fixtures, { adminApi: AppApi }>({
       // Mixed case on purpose: the login page header must keep the name's capitalisation.
       const name = `E2E Live ${label} ${Date.now().toString(36)}-${testInfo.workerIndex}`;
       const spec = oidcPublic({ idps, environments: ['dev'], ...overrides });
+      // The live tests log in through the real keycloak-example-apps playground, which redirects back to itself, so
+      // every environment the client is provisioned for must allow it too (on top of whatever else the spec needs).
+      spec.redirectUris = Object.fromEntries(
+        spec.environments.map((env) => [env, [...(spec.redirectUris?.[env] ?? []), `${live.playgroundUrl}*`]]),
+      ) as IntegrationSpec['redirectUris'];
       const { id, clientId } = await adminApi.createIntegration(spec, name);
       created.push({ id, name, clientId });
 

@@ -5,7 +5,8 @@ import { test } from './fixtures';
 
 /**
  * SSO session behaviour across two apps in the same browser: log into app A, then open app B.
- * B either reuses the session silently, or the idp-stopper refuses it because the session's IdP isn't one B allows.
+ * B either reuses the session silently, or the idp-stopper kills app A's stale session and prompts the user to log
+ * in again because the session's IdP isn't one B allows.
  *
  * Replaces app/cypress/e2e/external/sso-020-sessions (STS-*) with the cases named by behaviour.
  */
@@ -78,16 +79,28 @@ test.describe('SSO sessions across apps', () => {
           // No credentials entered: the existing session must be enough.
           await playground.expectLoggedIn();
         } else {
-          // B's only IdP isn't the session's, so the user signs in there and the idp-stopper rejects the mix.
-          if (second.idps.length === 1) await loginWith(page, second.loginWith);
-          await playground.expectRefused();
+          // B's only IdP isn't the session's, so the idp-stopper kills app A's stale session and prompts a fresh
+          // login here, rather than reusing it silently. Completing that login (the IdP's own form) is itself the
+          // proof the user was prompted; app B should then be logged in normally.
+          await loginWith(page, second.loginWith);
+          await playground.expectLoggedIn();
         }
       });
     });
   }
 });
 
-/** Multi-IdP clients show keycloak's chooser; single-IdP ones redirect straight through. */
+/**
+ * Multi-IdP clients normally show keycloak's chooser; single-IdP ones redirect straight through. But a user who
+ * already has a session with one of the app's allowed IdPs skips the chooser entirely and is logged straight in, so
+ * the chooser may simply never appear here - only click it if it actually shows up.
+ */
 async function chooseIdpIfAsked(page: Page, app: App) {
-  if (app.idps.length > 1) await page.locator(`#social-${app.loginWith}`).click();
+  if (app.idps.length <= 1) return;
+  const idpButton = page.locator(`#social-${app.loginWith}`);
+  const shown = await idpButton
+    .waitFor({ state: 'visible', timeout: 10_000 })
+    .then(() => true)
+    .catch(() => false);
+  if (shown) await idpButton.click();
 }

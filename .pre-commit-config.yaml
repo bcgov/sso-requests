@@ -1,6 +1,6 @@
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v4.2.0
+    rev: db7346d375eda68a0174f2c057dd97f2fbffe030 # v4.2.0
     hooks:
       - id: check-added-large-files
         args: ['--maxkb=5500']
@@ -14,13 +14,14 @@ repos:
       - id: end-of-file-fixer
       - id: trailing-whitespace
         exclude: 'app/jest-api/__snapshots__'
-  - repo: https://github.com/pre-commit/mirrors-prettier
-    rev: v2.6.2
+  - repo: https://github.com/rbubley/mirrors-prettier
+    rev: c035d5c3fc2ce295b961030061d09de67d9203dc # v3.10.1
     hooks:
       - id: prettier
+        language_version: system
         exclude: ^helm/
   - repo: https://github.com/antonbabenko/pre-commit-terraform
-    rev: v1.76.0
+    rev: 07c6764c309d14fd37536e6c679354ab99c59a59 # v1.76.0
     hooks:
       - id: terraform_fmt
       - id: terraform_docs
@@ -28,7 +29,7 @@ repos:
         args:
           - --args=--disable-rule=terraform_unused_declarations
   - repo: https://github.com/jorisroovers/gitlint
-    rev: v0.17.0
+    rev: 4d96698f756df4f9f510de95099d987cd7182de2 # v0.17.0
     hooks:
       - id: gitlint
 default_stages: [commit]

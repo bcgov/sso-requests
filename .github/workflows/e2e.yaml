@@ -11,7 +11,6 @@ on:
       - docker-compose.yml
       - .github/workflows/e2e.yaml
       - local/terraform/**
-      - docker-compose.e2e.yml
       - e2e/**
 
 env:
@@ -38,7 +37,7 @@ jobs:
           node-version: 22
 
       - name: Start the e2e stack
-        run: docker compose -f docker-compose.yml -f docker-compose.e2e.yml up -d --build
+        run: docker compose up -d --build
 
       - name: Install e2e dependencies
         run: yarn install --frozen-lockfile --ignore-scripts && npx playwright install --with-deps chromium

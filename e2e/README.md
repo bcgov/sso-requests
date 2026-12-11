@@ -10,7 +10,7 @@ Two tiers, one package.
 ## Running the CI tier locally
 
 ```sh
-docker compose -f docker-compose.yml -f docker-compose.e2e.yml up -d --build
+docker compose up -d --build
 # wait for dev/test/prod-kc-migration to exit 0 and http://localhost:3000 to respond
 cd e2e
 yarn install
@@ -19,10 +19,10 @@ npx playwright test --project=ci          # ~25s
 npx playwright show-report                # traces for any failure
 ```
 
-`docker-compose.e2e.yml` points the app's login at the `css-app-e2e` client in the local dev keycloak, seeded by
-`local/terraform/e2e.tf` with three users (`e2e-user`, `e2e-additional-user`, `e2e-admin`, password `password`). They emit the
-same claims as an Azure IDIR login (`identity_provider`, `idir_user_guid`, `email`, `client_roles`), so the app can't
-tell the difference. The same client is handy for logging into a local stack by hand.
+By default, `docker-compose.yml` points the app's login at the `css-app-e2e` client in the local dev keycloak, seeded
+by `local/terraform/e2e.tf` with three users (`e2e-user`, `e2e-additional-user`, `e2e-admin`, password `password`).
+They emit the same claims as an Azure IDIR login (`identity_provider`, `idir_user_guid`, `email`, `client_roles`), so
+the app can't tell the difference. The same client is handy for logging into a local stack by hand.
 
 ## How the suite is put together
 

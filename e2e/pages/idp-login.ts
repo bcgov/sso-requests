@@ -30,9 +30,13 @@ export async function loginBceid(page: Page, user: LiveUser, kind: 'Basic' | 'Bu
   await page.locator('#user').fill(user.username);
   await page.locator('#password').fill(user.password);
   await page.locator('input[type="submit"]').first().click();
-  // An occasional interstitial "continue" form.
-  const cont = page.locator('input[type="submit"]');
-  if (await cont.isVisible({ timeout: 2_000 }).catch(() => false)) await cont.click();
+  // An occasional interstitial "continue" page (its submit input just mirrors a javascript: href on the wrapping <a>).
+  // locator.isVisible() doesn't wait, so without an explicit wait this races the navigation and never fires.
+  const cont = page.locator('a[href*="postlogin.submit"]');
+  await cont
+    .waitFor({ state: 'visible', timeout: 5_000 })
+    .then(() => cont.click())
+    .catch(() => {});
 }
 
 /** GitHub with TOTP 2FA. */

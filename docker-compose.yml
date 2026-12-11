@@ -23,8 +23,8 @@ services:
       context: .
       args:
         NEXT_PUBLIC_API_URL: http://localhost:3000/api
-        NEXT_PUBLIC_SSO_URL: https://dev.loginproxy.gov.bc.ca/auth
-        NEXT_PUBLIC_SSO_CLIENT_ID: css-app-in-gold-4128
+        NEXT_PUBLIC_SSO_URL: http://dev-keycloak.localtest.me:9080/auth
+        NEXT_PUBLIC_SSO_CLIENT_ID: css-app-e2e
         NEXT_PUBLIC_SSO_REDIRECT_URI: http://localhost:3000
         NEXT_PUBLIC_SSO_AUTHORIZATION_RESPONSE_TYPE: code
         NEXT_PUBLIC_SSO_AUTHORIZATION_SCOPE: openid
@@ -36,14 +36,14 @@ services:
         NEXT_PUBLIC_ALLOW_BC_SERVICES_CARD_PROD: true
         NEXT_PUBLIC_INCLUDE_SOCIAL: true
         NEXT_PUBLIC_INCLUDE_OTP: true
-        NEXT_PUBLIC_SSO_CONFIGURATION_ENDPOINT: https://dev.loginproxy.gov.bc.ca/auth/realms/standard/.well-known/openid-configuration
+        NEXT_PUBLIC_SSO_CONFIGURATION_ENDPOINT: http://dev-keycloak.localtest.me:9080/auth/realms/standard/.well-known/openid-configuration
         NEXT_PUBLIC_APP_ENV: local
     ports:
       - 3000:3000
     environment:
       NEXT_PUBLIC_API_URL: http://localhost:3000/api
-      NEXT_PUBLIC_SSO_URL: https://dev.loginproxy.gov.bc.ca/auth
-      NEXT_PUBLIC_SSO_CLIENT_ID: css-app-in-gold-4128
+      NEXT_PUBLIC_SSO_URL: http://dev-keycloak.localtest.me:9080/auth
+      NEXT_PUBLIC_SSO_CLIENT_ID: css-app-e2e
       NEXT_PUBLIC_SSO_REDIRECT_URI: http://localhost:3000
       NEXT_PUBLIC_SSO_AUTHORIZATION_RESPONSE_TYPE: code
       NEXT_PUBLIC_SSO_AUTHORIZATION_SCOPE: openid
@@ -54,11 +54,12 @@ services:
       NEXT_PUBLIC_ALLOW_BC_SERVICES_CARD_PROD: true
       NEXT_PUBLIC_INCLUDE_SOCIAL: true
       NEXT_PUBLIC_INCLUDE_OTP: true
-      NEXT_PUBLIC_SSO_CONFIGURATION_ENDPOINT: https://dev.loginproxy.gov.bc.ca/auth/realms/standard/.well-known/openid-configuration
+      NEXT_PUBLIC_SSO_CONFIGURATION_ENDPOINT: http://dev-keycloak.localtest.me:9080/auth/realms/standard/.well-known/openid-configuration
       NEXT_PUBLIC_APP_ENV: local
       NEXT_PUBLIC_SSO_IDP_HINT: azureidir
       NEXT_PUBLIC_INCLUDE_BCGOVIDIR: true
       NEXT_PUBLIC_INCLUDE_AZUREIDIR: true
+      MOCK_IDIR_LOOKUP_EMAIL: e2e.additional-user@gov.bc.ca
 
       MAINTENANCE_MODE_ACTIVE: 'false'
       SSO_REQUESTS_BACKEND_HOSTNAME: sso-requests

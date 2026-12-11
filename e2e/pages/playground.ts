@@ -23,7 +23,8 @@ export class Playground {
   }
 
   async login() {
-    await this.page.getByRole('button', { name: 'Login' }).click();
+    // exact: 'Login' is also a substring of the 'Keycloak Login Options' accordion toggle.
+    await this.page.getByRole('button', { name: 'Login', exact: true }).click();
   }
 
   async logout() {
@@ -34,14 +35,11 @@ export class Playground {
     await expect(this.page.getByRole('button', { name: 'Logout' })).toBeVisible({ timeout: 30_000 });
   }
 
-  /** The keycloak error page shown by the idp-stopper when the existing session's IdP isn't allowed. */
-  async expectRefused(message = /already logged into IDIR or BCeID/) {
-    await expect(this.page.locator('#kc-error-message')).toContainText(message, { timeout: 30_000 });
-  }
-
   /** Claims of the parsed ID token, as shown in the playground's "Token Parsed" view. */
   async parsedTokenClaim(claim: string) {
-    await this.page.getByRole('button', { name: 'Token Parsed' }).click();
+    // These are <button>s but carry an explicit role="tab" (react-bootstrap Nav.Link), which overrides the implicit
+    // 'button' role, so getByRole must ask for 'tab'.
+    await this.page.getByRole('tab', { name: 'Token Parsed', exact: true }).click();
     const row = this.page.getByRole('row').filter({ has: this.page.getByRole('cell', { name: claim, exact: true }) });
     return (await row.getByRole('cell').nth(1).innerText()).trim();
   }
