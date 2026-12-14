@@ -248,8 +248,11 @@ export const sendRestoreIntegrationEmail = async (integrationId: number) => {
   // Team API service accounts get their own restore notification from the team controller.
   if (integration.apiServiceAccount) return;
 
+  const entraApplications = await getEntraApplicationNames(integration.id as number);
+
   await sendTemplate(EMAILS.RESTORE_INTEGRATION, {
     integration,
     hasClientSecret: !integration.publicAccess || ['both', 'service-account'].includes(integration.authType),
+    entraApplications,
   });
 };
