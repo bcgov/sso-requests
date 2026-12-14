@@ -40,7 +40,8 @@ jobs:
         run: docker compose up -d --build
 
       - name: Install e2e dependencies
-        run: yarn install --frozen-lockfile --ignore-scripts && npx playwright install --with-deps chromium
+        # Use the pinned local playwright binary (not npx) so no unverified package can be installed on-demand.
+        run: yarn install --frozen-lockfile --ignore-scripts && yarn playwright install --with-deps chromium
         working-directory: e2e
 
       - name: Wait for keycloak provisioning and the app
@@ -54,7 +55,7 @@ jobs:
           timeout 300 bash -c 'until curl -sf -o /dev/null http://localhost:3000/api/heartbeat; do sleep 5; done'
 
       - name: Run Playwright (ci tier)
-        run: npx playwright test --project=ci
+        run: yarn playwright test --project=ci
         working-directory: e2e
 
       - name: Upload report
