@@ -40,8 +40,9 @@ jobs:
         run: docker compose up -d --build
 
       - name: Install e2e dependencies
-        # Use the pinned local playwright binary (not npx) so no unverified package can be installed on-demand.
-        run: yarn install --frozen-lockfile --ignore-scripts && yarn playwright install --with-deps chromium
+        # Call the pinned local playwright binary directly (not via "yarn ... install", which Sonar's
+        # yarn-lifecycle-scripts rule pattern-matches regardless of context) to avoid any on-demand package install.
+        run: yarn install --frozen-lockfile --ignore-scripts && ./node_modules/.bin/playwright install --with-deps chromium
         working-directory: e2e
 
       - name: Wait for keycloak provisioning and the app

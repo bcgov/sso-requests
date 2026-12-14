@@ -1,4 +1,4 @@
-import { test as base, expect, Page } from '@playwright/test';
+import { test as base, Page } from '@playwright/test';
 import { AppApi } from './support/api';
 import { authFile, Role } from './support/env';
 import { Keycloaks } from './support/keycloak';
@@ -29,8 +29,8 @@ export const test = base.extend<Fixtures, { workerKc: Keycloaks }>({
   // Logged in as the regular user unless a test opts into another role via test.use({ storageState: authFile(...) }).
   storageState: authFile('user'),
 
-  workerKc: [async ({}, use) => use(new Keycloaks()), { scope: 'worker' }],
-  kc: async ({ workerKc }, use) => use(workerKc),
+  workerKc: [async ({}, use) => await use(new Keycloaks()), { scope: 'worker' }],
+  kc: async ({ workerKc }, use) => await use(workerKc),
 
   apiAs: async ({}, use) => {
     const clients = new Map<Role, AppApi>();
@@ -77,7 +77,7 @@ export const test = base.extend<Fixtures, { workerKc: Keycloaks }>({
     if (errors.length) console.warn(`cleanup failed:\n${errors.join('\n')}`);
   },
 
-  dashboard: async ({ page }, use) => use(new MyDashboard(page)),
+  dashboard: async ({ page }, use) => await use(new MyDashboard(page)),
 
   pageAs: async ({ browser }, use) => {
     const contexts: Awaited<ReturnType<typeof browser.newContext>>[] = [];
@@ -90,4 +90,4 @@ export const test = base.extend<Fixtures, { workerKc: Keycloaks }>({
   },
 });
 
-export { expect };
+export { expect } from '@playwright/test';

@@ -19,7 +19,7 @@ const TOKEN_REFRESH_MS = 30_000;
  * truth for "did the integration work" — the UI can look fine while the client is misconfigured.
  */
 export class Keycloaks {
-  private clients = new Map<KcEnv, { kc: KcAdminClient; authedAt: number }>();
+  private readonly clients = new Map<KcEnv, { kc: KcAdminClient; authedAt: number }>();
 
   private async admin(env: KcEnv) {
     let entry = this.clients.get(env);
@@ -107,7 +107,7 @@ export async function provisionedShape(kc: Keycloaks, env: KcEnv, clientId: stri
     publicClient: !!client.publicClient,
     browserLogin: !!client.standardFlowEnabled,
     serviceAccount: !!client.serviceAccountsEnabled,
-    redirectUris: [...(client.redirectUris ?? [])].sort(),
+    redirectUris: [...(client.redirectUris ?? [])].sort((a, b) => a.localeCompare(b)),
     scopes,
   };
 }
@@ -120,8 +120,10 @@ export function expectedShape(spec: IntegrationSpec, env: KcEnv, approved: Idp[]
     publicClient: isPublicClient(spec),
     browserLogin: usesBrowserLogin(spec),
     serviceAccount: usesServiceAccount(spec),
-    redirectUris: usesBrowserLogin(spec) ? [...(spec.redirectUris?.[env] ?? [])].sort() : [],
-    idpScopes: idps.map((idp) => (spec.protocol === 'saml' ? `${idp}-saml` : idp)).sort(),
+    redirectUris: usesBrowserLogin(spec)
+      ? [...(spec.redirectUris?.[env] ?? [])].sort((a, b) => a.localeCompare(b))
+      : [],
+    idpScopes: idps.map((idp) => (spec.protocol === 'saml' ? `${idp}-saml` : idp)).sort((a, b) => a.localeCompare(b)),
   };
 }
 

@@ -1,4 +1,4 @@
-import { test as base, expect, Page } from '@playwright/test';
+import { test as base, Page } from '@playwright/test';
 import { AdminDashboard } from '../../pages/admin-dashboard';
 import { loginAzureIdir, loginBceid, loginGithub } from '../../pages/idp-login';
 import { AppApi } from '../../support/api';
@@ -78,4 +78,4 @@ export const test = base.extend<Fixtures, { adminApi: AppApi }>({
   },
 });
 
-export { expect };
+export { expect } from '@playwright/test';

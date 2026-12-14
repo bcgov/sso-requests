@@ -31,7 +31,10 @@ let users: LiveUser[] | undefined;
 export function liveUser(type: string, username?: string): LiveUser {
   users ??= JSON.parse(process.env.E2E_LIVE_USERS || '[]');
   const user = users!.find((u) => u.type === type && (!username || u.username === username));
-  if (!user) throw new Error(`E2E_LIVE_USERS has no ${type} account${username ? ` named ${username}` : ''}`);
+  if (!user) {
+    const suffix = username ? ` named ${username}` : '';
+    throw new Error(`E2E_LIVE_USERS has no ${type} account${suffix}`);
+  }
   return user;
 }
 
