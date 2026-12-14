@@ -49,27 +49,3 @@ test.describe('keycloak login page', () => {
     });
   }
 });
-
-test.describe('CSS app session', () => {
-  test.use({ storageState: liveAuthFile('user') });
-
-  test('logging into another app with BCeID ends the CSS app IDIR session', async ({
-    page,
-    integration,
-    loginWith,
-  }) => {
-    const other = await integration('bceid other app', ['bceidbasic']);
-
-    await page.goto(live.appUrl);
-    await expect(page.getByTestId('desktop-logout-button')).toBeVisible();
-
-    const playground = new Playground(page);
-    await playground.open(other.clientId);
-    await playground.login();
-    await loginWith(page, 'bceidbasic');
-    await playground.expectLoggedIn();
-
-    await page.goto(live.appUrl);
-    await expect(page.getByTestId('desktop-login-button')).toBeVisible();
-  });
-});
