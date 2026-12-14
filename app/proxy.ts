@@ -9,10 +9,25 @@ const originOf = (url?: string) => {
 };
 
 // keycloak-js (check-sso) frames the SSO server and calls its token endpoint.
+// Browsers with an "HTTPS-first"/"always upgrade" setting (e.g. Edge) attempt an https:// request for
+// http:// origins before falling back, independent of our CSP. Only the local docker-compose stack
+// (NEXT_PUBLIC_APP_ENV=local) runs its own keycloak over plain HTTP; every deployed environment
+// (development/test/production, see publish-image.yaml) is HTTPS and must keep the strict policy.
+// Note: `next build` always inlines process.env.NODE_ENV as 'production', even for local/e2e images, so
+// NODE_ENV can't distinguish environments here; NEXT_PUBLIC_APP_ENV is a plain build ARG that isn't forced
+// by Next.js.
+const isLocal = process.env.NEXT_PUBLIC_APP_ENV === 'local';
+const originVariants = (origin: string) => {
+  if (!isLocal || !origin.startsWith('http://')) return [origin];
+  return [origin, `https://${origin.slice('http://'.length)}`];
+};
 const ssoOrigin = originOf(process.env.NEXT_PUBLIC_SSO_URL);
 const apiOrigin = originOf(process.env.NEXT_PUBLIC_API_URL);
-const connectSrc = Array.from(new Set(["'self'", ssoOrigin, apiOrigin].filter(Boolean))).join(' ');
-const frameSrc = ["'self'", ssoOrigin].filter(Boolean).join(' ');
+const connectSrc = Array.from(
+  new Set(["'self'", ...originVariants(ssoOrigin), ...originVariants(apiOrigin)].filter(Boolean)),
+).join(' ');
+const frameSrc = ["'self'", ...originVariants(ssoOrigin)].filter(Boolean).join(' ');
+const upgradeInsecureRequests = isLocal ? '' : 'upgrade-insecure-requests;';
 
 export function proxy(request: NextRequest) {
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
@@ -30,7 +45,7 @@ export function proxy(request: NextRequest) {
     base-uri 'self';
     form-action 'self';
     frame-ancestors 'none';
-    upgrade-insecure-requests;
+    ${upgradeInsecureRequests}
 `;
   // Replace newline characters and spaces
   const contentSecurityPolicyHeaderValue = cspHeader.replace(/\s{2,}/g, ' ').trim();
