@@ -3,7 +3,13 @@ import type { KcEnv } from '../support/env';
 import { envLabels, Idp, idpLabels, IntegrationSpec, usesBrowserLogin } from '../support/integration-spec';
 
 type Stage =
-  'requester-info' | 'basic-info' | 'development' | 'test' | 'production' | 'terms-and-conditions' | 'review-submit';
+  | 'requester-info'
+  | 'basic-info'
+  | 'development'
+  | 'test'
+  | 'production'
+  | 'terms-and-conditions'
+  | 'review-submit';
 const envStage: Record<KcEnv, Stage> = { dev: 'development', test: 'test', prod: 'production' };
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
