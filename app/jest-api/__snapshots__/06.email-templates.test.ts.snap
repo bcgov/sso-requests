@@ -737,6 +737,46 @@ exports[`Email template snapshots Should return the expected email for REQUEST_L
 "
 `;
 
+exports[`Email template snapshots Should return the expected email for RESTORE_INTEGRATION 1`] = `"[DEV] SSO request restored"`;
+
+exports[`Email template snapshots Should return the expected email for RESTORE_INTEGRATION 2`] = `
+"<h3>Hello SSO friend,</h3>
+<p>Your SSO request ID 1 has been restored from deletion.</p>
+<p>Below is a summary of your integration request details:</p>
+<strong>Project name: </strong>test<br />
+<strong>Primary End Users: </strong>None Selected<br />
+<strong>Identity Providers: </strong>BCGOV IDIR<br />
+<strong>Entra Applications: </strong>CITZ-TD-Test-1-Dev<br />
+<strong>BC Government Unit: </strong>Mocked BC Gov Unit<br />
+<strong>Branch/Division: </strong>Mocked Division<br />
+<strong>Description: </strong>Test description<br />
+<strong>Entra Guest Accounts Enabled: </strong
+><br />
+<strong>Environments: </strong>Development<br />
+<strong>Accountable person(s): </strong>Test User<br />
+<strong>Submitted by: </strong>SSO Admin<br />
+<strong>URIs:</strong>
+<ul>
+  <li>
+    Development:
+    <ul>
+      <li>https://b</li>
+    </ul>
+  </li>
+</ul>
+ <p>
+  If you have any questions, please contact us by the
+  <a href="https://teams.microsoft.com/l/channel/19%3A35d0b3389e39479590ba45a19a67a3ba%40thread.tacv2/SSOKeycloak-howto?groupId=a80418da-c27b-406e-89ab-7695b61924d8&tenantId=6fdb5200-3d0d-4a8a-b036-d3685e359adc" target="_blank" title="Microsoft Teams Keycloak How-to channel" rel="noreferrer">
+    Microsoft Teams Keycloak How-to Channel
+  </a>
+  or email at:
+  <a href="mailto:bcgov.sso@gov.bc.ca" title="SSO Team Email" target="_blank" rel="noreferrer"> bcgov.sso@gov.bc.ca </a>
+</p>
+<p>Thank you.<br />SSO Team</p>
+
+"
+`;
+
 exports[`Email template snapshots Should return the expected email for TEAM_DELETED 1`] = `"[DEV] Team testteam has been removed by a team admin"`;
 
 exports[`Email template snapshots Should return the expected email for TEAM_DELETED 2`] = `
