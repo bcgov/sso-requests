@@ -1,0 +1,91 @@
+name: Required checks gate
+
+# Single, always-present status check to require in branch protection. Several of our PR
+# workflows (e.g. e2e.yaml, k6-tests.yml) only run when their `paths:` filter matches, so their
+# job names can't be listed directly as required checks without blocking unrelated PRs forever.
+# This workflow discovers whatever check runs actually exist for the PR's head commit and fails
+# only if one of them failed; it needs no updates when workflows/paths/job names change.
+on:
+  pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+
+permissions:
+  contents: read
+  checks: read
+
+jobs:
+  all-required-checks-passed:
+    name: Required checks gate
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Wait for all other checks on this commit, then verify none failed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+
+          self="Required checks gate"
+          # At least this many other check runs must show up before we trust the result is
+          # complete, in case the Checks API hasn't caught up with every workflow run yet. These
+          # 5 jobs always produce a check run (executed or skipped) on every PR, with no path
+          # filter at the workflow level: test_pre-commit, commitlint (test.yml), dependabot
+          # (dependabot-auto-merge.yml), Validate PR Labels (check-labels.yaml) and Validate PR
+          # title (lint-pr.yml). Path-filtered workflows (e2e.yaml, k6-tests.yml) are excluded
+          # from this floor since they may not trigger at all for a given PR.
+          min_checks=5
+          poll_interval=20
+          max_attempts=60 # ~20 minutes
+
+          # Give sibling workflows triggered by the same PR event a moment to register their
+          # check runs before the first poll.
+          sleep 20
+
+          runs='[]'
+          for attempt in $(seq 1 "$max_attempts"); do
+            # Check runs can be duplicated across re-runs; keep only the latest per name.
+            runs=$(gh api "repos/$REPO/commits/$SHA/check-runs" --paginate --jq '.check_runs' \
+              | jq -s 'add
+                  | map(select(.name != "'"$self"'"))
+                  | group_by(.name)
+                  | map(max_by(.id))')
+
+            total=$(echo "$runs" | jq 'length')
+            pending=$(echo "$runs" | jq '[.[] | select(.status != "completed")] | length')
+
+            if [ "$pending" -eq 0 ] && [ "$total" -ge "$min_checks" ]; then
+              break
+            fi
+
+            echo "Attempt $attempt/$max_attempts: $total check(s) seen, $pending still pending..."
+            sleep "$poll_interval"
+          done
+
+          echo "---- Final check run results ----"
+          echo "$runs" | jq -r '.[] | "\(.name): \(.conclusion // .status)"'
+
+          total=$(echo "$runs" | jq 'length')
+          pending=$(echo "$runs" | jq '[.[] | select(.status != "completed")] | length')
+
+          if [ "$pending" -ne 0 ]; then
+            echo "::error::Timed out waiting for $pending check(s) to complete."
+            exit 1
+          fi
+
+          if [ "$total" -lt "$min_checks" ]; then
+            echo "::error::Only found $total check(s), expected at least $min_checks; the Checks API may be lagging."
+            exit 1
+          fi
+
+          failed=$(echo "$runs" | jq '[.[] | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out" or .conclusion == "action_required")] | length')
+          if [ "$failed" -ne 0 ]; then
+            echo "::error::$failed required check(s) did not pass."
+            exit 1
+          fi
+
+          echo "All $total check(s) passed (or were skipped)."
