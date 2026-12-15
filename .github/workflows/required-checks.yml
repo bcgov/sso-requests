@@ -48,12 +48,26 @@ jobs:
 
           runs='[]'
           for attempt in $(seq 1 "$max_attempts"); do
-            # Check runs can be duplicated across re-runs; keep only the latest per name.
+            # Check runs can be duplicated per name: re-runs, and jobs such as test_pre-commit/
+            # commitlint that are skipped on the pull_request-triggered run of test.yml (they
+            # only execute on the push-triggered run) while a real run for the same name is
+            # still in progress on the same commit. Picking the single max-by-id run per name
+            # could pick an instantly-completed "skipped" duplicate over a still-running real
+            # one, so: a name stays pending while *any* of its runs aren't completed yet, and
+            # only once all of them are completed do we pick a representative, preferring a
+            # non-skipped conclusion over a skipped one.
             runs=$(gh api "repos/$REPO/commits/$SHA/check-runs" --paginate --jq '.check_runs' \
               | jq -s 'add
                   | map(select(.name != "'"$self"'"))
                   | group_by(.name)
-                  | map(max_by(.id))')
+                  | map(
+                      if any(.[]; .status != "completed") then
+                        (map(select(.status != "completed")) | max_by(.id))
+                      else
+                        ((map(select(.conclusion != "skipped")) | if length > 0 then max_by(.id) else null end)
+                          // max_by(.id))
+                      end
+                    )')
 
             total=$(echo "$runs" | jq 'length')
             pending=$(echo "$runs" | jq '[.[] | select(.status != "completed")] | length')
