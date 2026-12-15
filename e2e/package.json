@@ -11,8 +11,8 @@
   },
   "devDependencies": {
     "@keycloak/keycloak-admin-client": "26.8.2",
-    "@playwright/test": "1.64.1",
-    "@types/node": "^22.0.0",
+    "@playwright/test": "1.66.0",
+    "@types/node": "^22.20.8",
     "typescript": "^5.9.3"
   },
   "type": "module"
