@@ -196,6 +196,16 @@ describe('Email template snapshots', () => {
     expect(rendered.body).toMatchSnapshot();
   });
 
+  it('Should return the expected email for RESTORE_INTEGRATION', async () => {
+    const rendered = await renderTemplate(EMAILS.RESTORE_INTEGRATION, {
+      integration: formDataDev,
+      hasClientSecret: false,
+      entraApplications: MOCK_ENTRA_APPLICATIONS,
+    });
+    expect(rendered.subject).toMatchSnapshot();
+    expect(rendered.body).toMatchSnapshot();
+  });
+
   it('Should return the expected email for TEAM_MEMBER_ADDED members', async () => {
     const rendered = await renderTemplate(EMAILS.TEAM_MEMBER_ADDED, {
       email: 'teat@bcgov.bc.ca',

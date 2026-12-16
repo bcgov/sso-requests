@@ -828,6 +828,7 @@ export const restoreRequest = async (session: Session, id: number, email?: strin
 
     current.updatedAt = sequelize.literal('CURRENT_TIMESTAMP');
     current.archived = false;
+    current.p2pEnabled = false;
     current.changed('updatedAt', true);
 
     // Role re-creation and the restore notification are workflow steps so they only run once the
