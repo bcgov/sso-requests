@@ -82,6 +82,11 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      - name: Install Helm
+        uses: azure/setup-helm@2c2de7d207e8c8faa1b2e11f21950dee9ff3a23a
+        with:
+          version: 'v3.22.1'
+
       - name: Print tag
         run: |
           echo "Using tag: ${{ needs.set-tag.outputs.tag }}"
@@ -433,7 +438,7 @@ jobs:
         run: |
           namespace=$OPENSHIFT_NAMESPACE
           helm dep up
-          helm upgrade --install --atomic sso-requests . -n ${namespace} \
+          helm upgrade --install --rollback-on-failure --wait=legacy sso-requests . -n ${namespace} \
           -f values.yaml -f "values-${namespace}.yaml" \
           --set image.tag="${{ needs.set-tag.outputs.tag }}" \
           --set cronJobs.image.tag="${{ needs.set-tag.outputs.tag }}" \

@@ -8,7 +8,7 @@ install:
 
 .PHONY: upgrade
 upgrade:
-	helm upgrade --install sso-requests . -n "${namespace}" -f values.yaml -f "values-${namespace}.yaml"
+	helm upgrade --install --rollback-on-failure --wait=legacy sso-requests . -n "${namespace}" -f values.yaml -f "values-${namespace}.yaml"
 
 .PHONY: lint
 lint:
