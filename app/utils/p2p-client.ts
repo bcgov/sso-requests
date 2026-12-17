@@ -32,7 +32,7 @@ const OUTAGE_STATUSES = new Set([502, 503, 504]);
 type P2pProblem = { title?: string; detail?: string; code?: string; requestId?: string };
 
 /** A non-2xx response. Named `responseStatus` so it is never mistaken for this app's own HTTP status. */
-class P2pResponseError extends Error {
+export class P2pResponseError extends Error {
   constructor(
     readonly responseStatus: number,
     readonly retryAfterMs: number | undefined,
@@ -69,6 +69,17 @@ const readProblem = async (response: Response): Promise<P2pProblem | undefined> 
 
 export const isP2pUnavailableError = (err: unknown): err is HttpError =>
   createHttpError.isHttpError(err) && err.message === P2P_UNAVAILABLE_MESSAGE;
+
+/**
+ * True for the 400 P2P returns from `allowed-services` when there is no access-request matching the given
+ * status, e.g. no approved access for an integration that only has a pending one. P2P reports this as a "subsystem
+ * not found" error rather than a 200 with an empty list, so callers treat it as "no access of that kind" instead
+ * of a failure.
+ */
+export const isP2pSubsystemNotFoundError = (err: unknown): err is P2pResponseError =>
+  err instanceof P2pResponseError &&
+  err.responseStatus === 400 &&
+  /subsystem.*not found/i.test(err.problem?.detail ?? '');
 
 const parseRetryAfterMs = (header: string | null): number | undefined => {
   if (!header) return undefined;

@@ -11,7 +11,7 @@ import { Integration } from '@app/interfaces/Request';
 import { getUserById } from '@app/queries/user';
 import { getPrivacyZoneURI } from '@app/utils/bcsc-client';
 import { P2P_ENVIRONMENTS } from '@app/utils/constants';
-import { isP2pUnavailableError, p2pRequest } from '@app/utils/p2p-client';
+import { isP2pSubsystemNotFoundError, isP2pUnavailableError, p2pRequest } from '@app/utils/p2p-client';
 import ClientRepresentation from '@keycloak/keycloak-admin-client/lib/defs/clientRepresentation';
 
 import { logger } from '@app/utils/logger';
@@ -73,7 +73,12 @@ export const getP2pServicesForClient = async (
         const response = await p2pRequest<{ resourceServers?: P2PResourceServer[] }>(
           `/integrations/${current.id}/allowed-services?${query}`,
           { operation: 'list-allowed-services' },
-        );
+        ).catch((err) => {
+          // P2P reports "no access-request matching this status" as a 400 rather than a 200 with an empty list,
+          // e.g. no approved access yet for an integration that only has a pending one. That's not a failure.
+          if (isP2pSubsystemNotFoundError(err)) return { resourceServers: [] };
+          throw err;
+        });
         return response.resourceServers || [];
       }),
     );

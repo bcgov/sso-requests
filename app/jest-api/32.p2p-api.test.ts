@@ -123,6 +123,14 @@ const statusResponse = (status: number, headers: Record<string, string> = {}) =>
   json: async () => ({ message: `status ${status}` }),
 });
 
+// What P2P sends as an `application/problem+json` error body.
+const problemResponse = (status: number, problem: Record<string, unknown>) => ({
+  ok: false,
+  status,
+  headers: new Headers({ 'content-type': 'application/problem+json' }),
+  json: async () => problem,
+});
+
 // What undici's fetch throws when the connection fails.
 const networkError = (code: string) => Object.assign(new TypeError('fetch failed'), { cause: { code } });
 
@@ -494,6 +502,48 @@ describe('P2P APIs', () => {
       setUpP2pApi({ failOn: (url) => url.includes('/allowed-services') });
 
       const result = await getP2pAllowedAccess(integration.id);
+
+      expect(result.status).toBe(422);
+      expect(result.body.message).toBe('Failed to fetch P2P services');
+    });
+
+    it('Treats "subsystem not found" as no access, not a failure, for an unregistered integration', async () => {
+      const integration = await buildP2pIntegration('p2p-allowed-access-unregistered');
+      setUpP2pApi({
+        respond: (url) =>
+          url.includes('/allowed-services')
+            ? problemResponse(400, {
+                type: 'https://example.com/bad-request',
+                title: 'Bad request',
+                status: 400,
+                detail: `Subsystem with integration ${integration.id} not found`,
+                code: 'BAD_REQUEST',
+              })
+            : undefined,
+      });
+
+      const result = await getP2pAllowedAccess(integration.id, 'approved');
+
+      expect(result.status).toBe(200);
+      expect(result.body.resourceServers).toEqual([]);
+    });
+
+    it('Still fails on an unrelated 400 from allowed-services', async () => {
+      const integration = await buildP2pIntegration('p2p-allowed-access-bad-request');
+      setUpP2pApi({
+        respond: (url) =>
+          url.includes('/allowed-services')
+            ? problemResponse(400, {
+                type: 'https://example.com/bad-request',
+                title: 'Bad request',
+                status: 400,
+                detail: 'environment is not a valid value',
+                code: 'BAD_REQUEST',
+              })
+            : undefined,
+      });
+
+      const result = await getP2pAllowedAccess(integration.id, 'approved');
 
       expect(result.status).toBe(422);
       expect(result.body.message).toBe('Failed to fetch P2P services');
