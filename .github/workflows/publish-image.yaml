@@ -438,7 +438,7 @@ jobs:
         run: |
           namespace=$OPENSHIFT_NAMESPACE
           helm dep up
-          helm upgrade --install --rollback-on-failure --wait=legacy sso-requests . -n ${namespace} \
+          helm upgrade --install --atomic sso-requests . -n ${namespace} \
           -f values.yaml -f "values-${namespace}.yaml" \
           --set image.tag="${{ needs.set-tag.outputs.tag }}" \
           --set cronJobs.image.tag="${{ needs.set-tag.outputs.tag }}" \
