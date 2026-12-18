@@ -190,6 +190,27 @@ updates:
           - 'minor'
           - 'patch'
 
+  # e2e (end-to-end tests)
+  - package-ecosystem: 'npm'
+    directory: '/e2e'
+    schedule:
+      interval: 'weekly'
+    open-pull-requests-limit: 3
+    rebase-strategy: 'auto'
+    commit-message:
+      prefix: 'chore'
+      include: 'scope'
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
+    groups:
+      npm-dependencies:
+        patterns:
+          - '*'
+        update-types:
+          - 'minor'
+          - 'patch'
+
   # Docker base images (root Dockerfile only; Dockerfile.tf-modules is not
   # picked up since Dependabot only scans files literally named "Dockerfile")
   - package-ecosystem: 'docker'

@@ -18,7 +18,9 @@ repos:
     rev: v2.6.2
     hooks:
       - id: prettier
-        exclude: ^helm/
+        # e2e/ uses newer TS syntax (e.g. `satisfies`) that this prettier version can't
+        # parse; excluded here until the prettier upgrade is handled as its own change.
+        exclude: ^helm/|^e2e/
   - repo: https://github.com/antonbabenko/pre-commit-terraform
     rev: v1.76.0
     hooks:
