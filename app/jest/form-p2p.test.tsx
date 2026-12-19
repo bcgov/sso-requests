@@ -461,10 +461,9 @@ describe('P2P Services Form', () => {
 
     await waitFor(() => {
       const { resourceServers } = lastSavedP2pServices();
-      expect(resourceServers.map((resourceServer: any) => resourceServer.environment).sort()).toEqual([
-        P2P_ENVIRONMENTS['sandbox']['non-production'],
-        P2P_ENVIRONMENTS['sandbox']['production'],
-      ]);
+      expect(resourceServers.map((resourceServer: any) => resourceServer.environment).sort()).toEqual(
+        [P2P_ENVIRONMENTS['sandbox']['non-production'], P2P_ENVIRONMENTS['sandbox']['production']].sort(),
+      );
     });
 
     const { resourceServers } = lastSavedP2pServices();
@@ -1135,12 +1134,13 @@ describe('P2P Services Selection Helpers', () => {
 
   describe('normalizeEnvironment', () => {
     it('Maps the sandbox environment values to the matching tab', () => {
-      expect(normalizeEnvironment(P2P_ENVIRONMENTS['sandbox']['non-production'])).toBe('non-production');
-      expect(normalizeEnvironment(P2P_ENVIRONMENTS['sandbox']['production'])).toBe('production');
+      expect(P2P_ENVIRONMENTS.sandbox).toEqual({ 'non-production': 'bct', production: 'bc' });
+      expect(normalizeEnvironment('bct')).toBe('non-production');
+      expect(normalizeEnvironment('bc')).toBe('production');
     });
 
     it('Falls back to non-production for unknown, empty and missing values', () => {
-      expect(normalizeEnvironment('bc')).toBe('non-production');
+      expect(normalizeEnvironment('unknown')).toBe('non-production');
       expect(normalizeEnvironment('')).toBe('non-production');
       expect(normalizeEnvironment(undefined)).toBe('non-production');
       expect(normalizeEnvironment(null)).toBe('non-production');
@@ -1155,7 +1155,7 @@ describe('P2P Services Selection Helpers', () => {
         const { normalizeEnvironment: normalize } = require('form-components/FieldP2pServices');
         expect(normalize('bct')).toBe('non-production');
         expect(normalize('bc')).toBe('production');
-        expect(normalize(P2P_ENVIRONMENTS['sandbox']['production'])).toBe('non-production');
+        expect(normalize(P2P_ENVIRONMENTS['sandbox']['production'])).toBe('production');
       });
 
       process.env.NEXT_PUBLIC_APP_ENV = previousAppEnv;
