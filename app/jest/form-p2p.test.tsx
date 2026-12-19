@@ -1134,8 +1134,9 @@ describe('P2P Services Selection Helpers', () => {
 
   describe('normalizeEnvironment', () => {
     it('Maps the sandbox environment values to the matching tab', () => {
-      expect(normalizeEnvironment(P2P_ENVIRONMENTS['sandbox']['non-production'])).toBe('non-production');
-      expect(normalizeEnvironment(P2P_ENVIRONMENTS['sandbox']['production'])).toBe('production');
+      expect(P2P_ENVIRONMENTS.sandbox).toEqual({ 'non-production': 'bct', production: 'bc' });
+      expect(normalizeEnvironment('bct')).toBe('non-production');
+      expect(normalizeEnvironment('bc')).toBe('production');
     });
 
     it('Falls back to non-production for unknown, empty and missing values', () => {

@@ -24,6 +24,9 @@ rejected. Validate saved selections, both tabs, onboarding, grant/revoke flows
 and reconciliation after cutover before reopening changes. Retain the legacy
 stack until validation succeeds and its separate teardown is approved.
 
-The existing `form-p2p.test.tsx` suite covers both environment tabs and full
-payload preservation. API regressions in `jest-api/32.p2p-api.test.ts` should
-also run in the normal database-backed CI environment before release.
+The existing `form-p2p.test.tsx` suite covers both environment tabs, literal
+BCT/BC mapping and full payload preservation. Database-backed regressions in
+`jest-api/32.p2p-api.test.ts` explicitly accept `bct` for DEV/TEST and `bc` for
+PROD, and reject retired `apsdev`, retired `apstst`, unknown and missing IDs.
+These suites pass locally against an isolated PostgreSQL test database; the
+normal CI and end-to-end rollout checks remain required before release.
