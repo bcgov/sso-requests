@@ -53,10 +53,12 @@ jobs:
             sandbox)
               echo "state_bucket=b46814-dev-sso-requests-cloud" >> "$GITHUB_OUTPUT"
               echo "app_url=https://sso-requests-sandbox.apps.gold.devops.gov.bc.ca" >> "$GITHUB_OUTPUT"
+              echo "bucket_name_prefix=b46814-dev-sso-client-contacts" >> "$GITHUB_OUTPUT"
               ;;
             production)
               echo "state_bucket=b46814-prod-sso-requests-cloud" >> "$GITHUB_OUTPUT"
               echo "app_url=https://sso-requests.apps.gold.devops.gov.bc.ca" >> "$GITHUB_OUTPUT"
+              echo "bucket_name_prefix=b46814-prod-sso-client-contacts" >> "$GITHUB_OUTPUT"
               ;;
             *)
               echo "::error::Unsupported environment: $TARGET_ENVIRONMENT"
@@ -97,6 +99,7 @@ jobs:
           TF_VAR_api_auth_secret: ${{ secrets.API_AUTH_SECRET }}
           TF_VAR_rc_sso_ops_webhook: ${{ secrets.RC_SSO_OPS_WEBHOOK }}
           TF_VAR_app_url: ${{ steps.config.outputs.app_url }}
+          TF_VAR_bucket_name_prefix: ${{ steps.config.outputs.bucket_name_prefix }}
         run: terraform plan -input=false -out=tfplan
 
       - name: Terraform apply
@@ -105,4 +108,5 @@ jobs:
           TF_VAR_api_auth_secret: ${{ secrets.API_AUTH_SECRET }}
           TF_VAR_rc_sso_ops_webhook: ${{ secrets.RC_SSO_OPS_WEBHOOK }}
           TF_VAR_app_url: ${{ steps.config.outputs.app_url }}
+          TF_VAR_bucket_name_prefix: ${{ steps.config.outputs.bucket_name_prefix }}
         run: terraform apply -input=false -auto-approve tfplan
