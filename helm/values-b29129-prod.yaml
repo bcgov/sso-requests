@@ -4,6 +4,7 @@ image:
 
 cronJobs:
   enabled: true
+  appEnv: production
   image:
     tag: prod
 

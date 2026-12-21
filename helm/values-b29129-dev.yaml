@@ -6,6 +6,7 @@ image:
 
 cronJobs:
   enabled: true
+  appEnv: development
   image:
     tag: dev
 
