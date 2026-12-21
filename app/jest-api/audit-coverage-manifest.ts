@@ -95,7 +95,7 @@ export const AUDIT_COVERAGE: Record<string, CoverageEntry> = {
   'POST /api/ms-graph/refreshApplicationKeyCredentials': { actions: ['entra-key-rotate'] },
   'GET /api/reports/keycloak-vulnerabilities': {
     unaudited:
-      'Sends a static operational report by email; it does not change a CSS resource or an outside system configuration.',
+      'Sends an operational report and stores transient six-day CVE deduplication keys in Redis; it does not change a CSS resource or an outside system configuration.',
   },
 
   // Reads sent as POST
