@@ -6,6 +6,8 @@ export const KEYCLOAK_VULNERABILITY_EMAIL_ADDRESSES = [
   'jonathan.langlois@gov.bc.ca',
   'nithinshekar.kuruba@gov.bc.ca',
   'bcgov.sso@gov.bc.ca',
+  'marco.villeneuve@gov.bc.ca',
+  'tian.zhang@gov.bc.ca',
 ];
 
 export const IDIM_EMAIL_ADDRESS =
