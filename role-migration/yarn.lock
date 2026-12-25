@@ -2,10 +2,10 @@
 # yarn lockfile v1
 
 
-"@keycloak/keycloak-admin-client@26.8.2":
-  version "26.8.2"
-  resolved "https://registry.yarnpkg.com/@keycloak/keycloak-admin-client/-/keycloak-admin-client-26.8.2.tgz#088e95d06382fd214467edaf34987372b9c5cf6d"
-  integrity sha512-+DCQwK0u4owm3aKg5tSVJPrw96lIJFT+EJ613FKu6g0KldkrCF2eCL3x4jpmcxe/+lbyitzUGxXkQO9YZ9vQSQ==
+"@keycloak/keycloak-admin-client@26.8.4":
+  version "26.8.4"
+  resolved "https://registry.yarnpkg.com/@keycloak/keycloak-admin-client/-/keycloak-admin-client-26.8.4.tgz#325f035d8ee5ac0c33b2fbac3ad4a26ea45f8b06"
+  integrity sha512-tECyUHJYGCC4erbRC1ilWyPV4bXDriUMF/yaMM3b8OBuupE2wKXxmgTFvyQiQGtcG3VubXo+rekHRHgjzwLDeg==
   dependencies:
     "@microsoft/kiota-abstractions" "1.0.0-preview.103"
     "@microsoft/kiota-http-fetchlibrary" "1.0.0-preview.103"

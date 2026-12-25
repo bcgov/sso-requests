@@ -9,7 +9,7 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "@keycloak/keycloak-admin-client": "26.8.2",
+    "@keycloak/keycloak-admin-client": "26.8.4",
     "dotenv": "^17.4.2"
   }
 }
