@@ -67,7 +67,7 @@ jobs:
           esac
 
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@8d5ef864865e3413d35dfb24a39631c6d584c1b3
+        uses: aws-actions/configure-aws-credentials@d862ab49705287480520a58d4b84bba8051c1a21
         with:
           role-to-assume: ${{ inputs.environment == 'production' && secrets.PROD_TERRAFORM_DEPLOY_ROLE_ARN || secrets.DEV_TERRAFORM_DEPLOY_ROLE_ARN }}
           aws-region: ca-central-1
