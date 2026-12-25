@@ -2018,10 +2018,10 @@
     "@jridgewell/resolve-uri" "^3.1.0"
     "@jridgewell/sourcemap-codec" "^1.4.14"
 
-"@keycloak/keycloak-admin-client@26.8.3":
-  version "26.8.3"
-  resolved "https://registry.yarnpkg.com/@keycloak/keycloak-admin-client/-/keycloak-admin-client-26.8.3.tgz#f3fedfcab8f9798217e6fca3e76979c91c7e9d5d"
-  integrity sha512-X0N8PKKF6IRX4vXlKbqvJOqdTEwCEq74EwqZpIplMBD9VKEgkQb3rbY4LeNQrCUJdLSv7lwG0m1Qo2EUPbEp7Q==
+"@keycloak/keycloak-admin-client@26.8.4":
+  version "26.8.4"
+  resolved "https://registry.yarnpkg.com/@keycloak/keycloak-admin-client/-/keycloak-admin-client-26.8.4.tgz#325f035d8ee5ac0c33b2fbac3ad4a26ea45f8b06"
+  integrity sha512-tECyUHJYGCC4erbRC1ilWyPV4bXDriUMF/yaMM3b8OBuupE2wKXxmgTFvyQiQGtcG3VubXo+rekHRHgjzwLDeg==
   dependencies:
     "@microsoft/kiota-abstractions" "1.0.0-preview.103"
     "@microsoft/kiota-http-fetchlibrary" "1.0.0-preview.103"
