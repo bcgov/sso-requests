@@ -21,6 +21,7 @@ const getIdentityProviderList = (
   bcServicesCard: boolean = false,
   social: boolean = false,
   otp: boolean = false,
+  bcgovIdir: boolean = false,
 ) => {
   const idps = ['azureidir'];
   if (bceid) idps.push('bceidbasic');
@@ -32,6 +33,7 @@ const getIdentityProviderList = (
   if (bcServicesCard) idps.push('bcservicescard');
   if (social) idps.push('social');
   if (otp) idps.push('otp');
+  if (bcgovIdir) idps.push('bcgovidir');
   return idps;
 };
 
@@ -48,6 +50,7 @@ export const buildIntegration = async (args: {
   bcServicesCard?: boolean;
   social?: boolean;
   otp?: boolean;
+  bcgovIdir?: boolean;
   teamId?: number;
   protocol?: string;
   authType?: string;
@@ -76,6 +79,7 @@ export const buildIntegration = async (args: {
     bcServicesCard = false,
     social = false,
     otp = false,
+    bcgovIdir = false,
     teamId,
     protocol = 'oidc',
     authType = 'browser-login',
@@ -118,6 +122,7 @@ export const buildIntegration = async (args: {
       bcServicesCard,
       social,
       otp,
+      bcgovIdir,
     ),
     envs,
     protocol,

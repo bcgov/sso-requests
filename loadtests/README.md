@@ -35,7 +35,7 @@
 
   helm repo update
 
-  helm upgrade --install sso-keycloak sso-charts/sso-keycloak -n $NAMESPACE --version v1.14.2 -f values.yml --set admin.username=$KEYCLOAK_USERNAME --set admin.password=$KEYCLOAK_PASSWORD
+  helm upgrade --install --atomic sso-keycloak sso-charts/sso-keycloak -n $NAMESPACE --version v1.14.2 -f values.yml --set admin.username=$KEYCLOAK_USERNAME --set admin.password=$KEYCLOAK_PASSWORD
   ```
 
 ## Initialize Keycloak

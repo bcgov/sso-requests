@@ -5,13 +5,14 @@ import { getConfiguration } from '@app/utils/authenticate';
 import { getAdminClient } from '@app/keycloak/adminClient';
 import { getUserById } from '@app/queries/user';
 import { getPrivacyZoneURI } from '@app/utils/bcsc-client';
+import { validateIdirEmail } from '@app/utils/graph-api';
 import * as p2pController from '@app/controllers/p2p-services';
 import { getP2pSubsystemStatus } from '@app/controllers/p2p-services';
 import { systemActor, userActor, withActor } from '@sso/audit/server';
 import { P2PResourceServer, Session } from '@app/shared/interfaces';
 import { TEAM_ADMIN_IDIR_EMAIL_01, TEAM_ADMIN_IDIR_USERID_01 } from './helpers/fixtures';
 import { buildIntegration } from './helpers/modules/common';
-import { deleteIntegration, updateIntegration } from './helpers/modules/integrations';
+import { deleteIntegration, restoreIntegration, updateIntegration } from './helpers/modules/integrations';
 import {
   deleteP2pAllowedAccess,
   getP2pAllowedAccess,
@@ -30,6 +31,14 @@ import { P2P_UNAVAILABLE_MESSAGE, clearP2pTokenCache } from '@app/utils/p2p-clie
 jest.mock('@app/keycloak/adminClient', () => {
   return {
     getAdminClient: jest.fn(),
+  };
+});
+
+jest.mock('@app/utils/graph-api', () => {
+  const original = jest.requireActual('@app/utils/graph-api');
+  return {
+    ...original,
+    validateIdirEmail: jest.fn(),
   };
 });
 
@@ -318,6 +327,7 @@ describe('P2P APIs', () => {
       idirEmail: TEAM_ADMIN_IDIR_EMAIL_01,
     });
     (getPrivacyZoneURI as jest.Mock).mockResolvedValue('urn:ca:bc:gov:health:prod');
+    (validateIdirEmail as jest.Mock).mockResolvedValue({ given_name: 'Test', family_name: 'User' });
     setUpP2pApi();
     setUpKeycloak();
   });
@@ -1801,6 +1811,19 @@ describe('P2P APIs', () => {
         expect(revokeRequests()).toEqual([expect.objectContaining({ resourceServers: [] })]);
         const events = await revokeEvents(integration.id);
         expect(events.map((event: any) => event.details.reason)).toContain('integration-deleted');
+      });
+
+      it('Restores a P2P integration with P2P disabled', async () => {
+        const integration = await buildP2pIntegration('p2p-revoke-api-restore');
+        setUpP2pApi({ allowedServices: approvedAccess() });
+
+        expect((await deleteIntegration(integration.id)).status).toBe(200);
+
+        const response = await restoreIntegration(integration.id, TEAM_ADMIN_IDIR_EMAIL_01);
+        expect(response.status).toBe(200);
+        const stored: any = await models.request.findByPk(integration.id, { raw: true });
+        expect(stored.archived).toBe(false);
+        expect(stored.p2pEnabled).toBe(false);
       });
 
       it('Does not delete the integration when the revoke fails', async () => {

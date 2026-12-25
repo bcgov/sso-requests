@@ -93,6 +93,10 @@ export const AUDIT_COVERAGE: Record<string, CoverageEntry> = {
     unaudited: 'Retention housekeeping: deletes CSS API usage metrics older than six months.',
   },
   'POST /api/ms-graph/refreshApplicationKeyCredentials': { actions: ['entra-key-rotate'] },
+  'GET /api/reports/keycloak-vulnerabilities': {
+    unaudited:
+      'Sends an operational report and stores transient six-day CVE deduplication keys in Redis; it does not change a CSS resource or an outside system configuration.',
+  },
 
   // Reads sent as POST
   'POST /api/request': { unaudited: READ_AS_POST },
