@@ -480,8 +480,8 @@ export const KEYCLOAK_TEAMS_CHANNEL_URL =
 
 export const P2P_ENVIRONMENTS = {
   sandbox: {
-    production: 'apstst',
-    'non-production': 'apsdev',
+    production: 'bc',
+    'non-production': 'bct',
   },
   production: {
     production: 'bc',

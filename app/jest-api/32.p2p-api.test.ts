@@ -1204,7 +1204,8 @@ describe('P2P APIs', () => {
       setUpKeycloak({ existingClientScopes: ['payment.read'] });
       const integration = await buildP2pIntegration('p2p-approval-production');
 
-      await putP2pAllowedAccess(integration.id, approvalPayload(PRODUCTION_ENV, ['payment.read']), signToken());
+      const result = await putP2pAllowedAccess(integration.id, approvalPayload('bc', ['payment.read']), signToken());
+      expect(result.status).toBe(200);
 
       // Every environment is reconciled, but only prod is granted the scope.
       expect(adminClientEnvironments()).toEqual(['dev', 'prod', 'test']);
@@ -1302,7 +1303,8 @@ describe('P2P APIs', () => {
       setUpKeycloak({ existingClientScopes: ['patient.read'] });
       const integration = await buildP2pIntegration('p2p-approval-non-production');
 
-      await putP2pAllowedAccess(integration.id, approvalPayload(NON_PRODUCTION_ENV, ['patient.read']), signToken());
+      const result = await putP2pAllowedAccess(integration.id, approvalPayload('bct', ['patient.read']), signToken());
+      expect(result.status).toBe(200);
 
       // Every environment is reconciled, but only dev and test are granted the scope.
       expect(adminClientEnvironments()).toEqual(['dev', 'prod', 'test']);
@@ -1472,7 +1474,8 @@ describe('P2P APIs', () => {
 
       it.each([
         ['an unknown environment', 'staging'],
-        ["the other deployment's production environment", P2P_ENVIRONMENTS['production']['production']],
+        ['the retired APSDEV environment', 'apsdev'],
+        ['the retired APSTST environment', 'apstst'],
         ['no environment', undefined],
       ])('Refuses a resource server with %s instead of guessing', async (_, environment) => {
         const integration = await buildP2pIntegration(`p2p-callback-environment-${String(environment)}`);
