@@ -10,8 +10,8 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@keycloak/keycloak-admin-client": "26.8.2",
-    "@playwright/test": "1.66.0",
+    "@keycloak/keycloak-admin-client": "26.8.4",
+    "@playwright/test": "1.66.1",
     "@types/node": "^22.20.8",
     "typescript": "^5.9.3"
   },
