@@ -9,12 +9,12 @@
   },
   "dependencies": {
     "dotenv": "^17.4.2",
-    "node-cron": "^4.6.0"
+    "node-cron": "^4.7.0"
   },
   "devDependencies": {
     "@types/node": "^25.9.13",
-    "@typescript-eslint/eslint-plugin": "^8.77.0",
-    "@typescript-eslint/parser": "^8.77.0",
+    "@typescript-eslint/eslint-plugin": "^8.79.0",
+    "@typescript-eslint/parser": "^8.79.0",
     "eslint": "^10.17.0",
     "eslint-config-prettier": "^10.2.0",
     "eslint-plugin-prettier": "^5.5.7",
