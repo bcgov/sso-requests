@@ -510,11 +510,6 @@ function FormTemplate({ currentUser, request, alert }: Props) {
         setP2pAccessState('failed');
         return;
       }
-      if (data?.status !== 'registered') {
-        setP2pAccessState('ready');
-        return;
-      }
-
       const [[approved, approvedErr], [pending, pendingErr]] = await Promise.all([
         getP2pAllowedAccessForClient({} as any, request?.id!, 'approved'),
         getP2pAllowedAccessForClient({} as any, request?.id!, 'pending'),

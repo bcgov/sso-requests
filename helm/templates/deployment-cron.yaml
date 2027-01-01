@@ -27,6 +27,8 @@ spec:
           resources:
             {{- toYaml .Values.cronJobs.resources | nindent 12 }}
           env:
+            - name: APP_ENV
+              value: {{ .Values.cronJobs.appEnv | quote }}
             - name: API_AUTH_SECRET
               valueFrom:
                 secretKeyRef:

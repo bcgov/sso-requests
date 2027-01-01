@@ -17,6 +17,7 @@ export const EMAILS = {
   RESTORE_TEAM_API_ACCOUNT: 'restore-team-api-account',
   ORPHAN_INTEGRATION: 'orphan-integration',
   DISABLE_BCSC_IDP: 'disable-bcsc-idp',
+  KEYCLOAK_VULNERABILITY_REPORT: 'keycloak-vulnerability-report',
 };
 
 export const REQUEST_TYPES = {

@@ -104,6 +104,67 @@ export default function main() {
       entraRotationRunning = false;
     }
   });
+
+  console.info(
+    'Task 5: Email the Keycloak vulnerability report every three hours',
+  );
+  let keycloakVulnerabilityReportRunning = false;
+  nodeCron.schedule('0 */3 * * *', async () => {
+    if (process.env.APP_ENV === 'production') {
+      console.info(
+        'Skipping Keycloak vulnerability report because APP_ENV is production',
+      );
+      return;
+    }
+
+    if (keycloakVulnerabilityReportRunning) {
+      console.warn(
+        'Skipping Keycloak vulnerability report because the previous invocation is still running',
+      );
+      return;
+    }
+
+    keycloakVulnerabilityReportRunning = true;
+    try {
+      const response = await fetch(
+        `${process.env.APP_URL}/api/reports/keycloak-vulnerabilities`,
+        {
+          method: 'GET',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `${process.env.API_AUTH_SECRET}`,
+          },
+          signal: AbortSignal.timeout(5 * 60 * 1000),
+        },
+      );
+      const body = (await response.json()) as {
+        success?: boolean;
+        message?: string;
+        vulnerabilityCount?: number;
+      };
+
+      if (!response.ok || !body.success) {
+        throw new Error(
+          `Report returned HTTP ${response.status}: ${
+            body.message || JSON.stringify(body)
+          }`,
+        );
+      }
+
+      console.info(
+        `Keycloak vulnerability report completed successfully with ${
+          body.vulnerabilityCount ?? 0
+        } matches`,
+      );
+    } catch (error) {
+      console.error(
+        `Error calling ${process.env.APP_URL}/api/reports/keycloak-vulnerabilities`,
+        error,
+      );
+    } finally {
+      keycloakVulnerabilityReportRunning = false;
+    }
+  });
 }
 
 main();

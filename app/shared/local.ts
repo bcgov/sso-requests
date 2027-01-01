@@ -1,5 +1,13 @@
 export const SSO_EMAIL_ADDRESS = 'bcgov.sso@gov.bc.ca';
 
+export const KEYCLOAK_VULNERABILITY_EMAIL_ADDRESSES = [
+  'george.dallas@gov.bc.ca',
+  'jonathan.sharman@gov.bc.ca',
+  'jonathan.langlois@gov.bc.ca',
+  'nithinshekar.kuruba@gov.bc.ca',
+  'bcgov.sso@gov.bc.ca',
+];
+
 export const IDIM_EMAIL_ADDRESS =
   process.env.NEXT_PUBLIC_APP_ENV === 'production' ? 'idim.consulting@gov.bc.ca' : 'bcgov.sso@gov.bc.ca';
 

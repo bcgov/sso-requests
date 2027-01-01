@@ -25,6 +25,7 @@ import { getEmailTemplate, isNonProdDigitalCredentialRequest } from './helpers';
 import disableBcscIdp from './disable-bcsc-idp';
 import teamMemberAdded from './team-member-added';
 import organizationTeamNotification from './organization-team-notification';
+import keycloakVulnerabilityReport from './keycloak-vulnerability-report';
 
 import { logger } from '@app/utils/logger';
 
@@ -167,6 +168,9 @@ const getBuilder = (key: string) => {
     case EMAILS.DISABLE_BCSC_IDP:
       builder = disableBcscIdp;
       break;
+    case EMAILS.KEYCLOAK_VULNERABILITY_REPORT:
+      builder = keycloakVulnerabilityReport;
+      break;
     default:
       break;
   }
@@ -213,6 +217,12 @@ export const sendTemplate = async (code: string, data: any) => {
       });
     }
   }
+};
+
+export const sendTemplateOrThrow = async (code: string, data: any) => {
+  const builder = getBuilder(code);
+  const rendered = await renderTemplate(code, data);
+  await builder.send(data, rendered);
 };
 
 export const sendTemplates = async (emails: { code: string; data: any }[]) => {

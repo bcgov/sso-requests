@@ -3,12 +3,12 @@
 exports[`should match the snapshot 1`] = `
 <DocumentFragment>
   <div
-    class="PageLoader__LoaderContainer-sc-6vrxx9-0 gjDJdW"
+    class="PageLoader__LoaderContainer-sc-6vrxx9-0 bZdvgv"
   >
     <div
       aria-busy="true"
       aria-label="grid-loading"
-      class="sc-bdnzMm butFag"
+      class="sc-bdnzsD ixInjC"
       data-testid="grid-loading"
       role="progressbar"
     >

@@ -1,0 +1,53 @@
+# dependabot/fetch-metadata is maintained by GitHub's own Dependabot team (the `dependabot`
+# GitHub org has been part of GitHub Inc. since the 2019 acquisition); pinned to a signed,
+# verified release commit.
+name: Dependabot auto-merge
+
+on: pull_request
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  dependabot:
+    runs-on: ubuntu-24.04
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.repository == 'bcgov/sso-requests'
+    steps:
+      - name: Dependabot metadata
+        id: metadata
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+        with:
+          github-token: '${{ secrets.GITHUB_TOKEN }}'
+
+      # dependabot.yml already excludes semver-major updates across every ecosystem, so this
+      # only ever sees minor/patch bumps. Auto-merge still waits for all required status checks
+      # (test_pre-commit, commitlint, and playwright when path-filtered in) to pass via branch
+      # protection before GitHub actually merges.
+      #
+      # The "docker" ecosystem (root Dockerfile's Node base image) is excluded on purpose: the
+      # jest/api suite always runs on the asdf-managed Node version (.tool-versions), not the
+      # Docker image's, so it can't meaningfully verify a Node bump there. These bumps are
+      # infrequent and worth a human merge rather than building out Docker-based test coverage
+      # just to auto-verify them.
+      - name: Approve Dependabot PRs eligible for auto-merge
+        # github-actions[bot] (via GITHUB_TOKEN) is a different account from dependabot[bot], so
+        # this review counts toward branch protection's "Require approvals" the same way a
+        # human's would. Scoped to the identical condition as auto-merge below, so the excluded
+        # docker group still needs a real human review and approval.
+        if: |
+          steps.metadata.outputs.package-ecosystem != 'docker' &&
+          (steps.metadata.outputs.update-type == 'version-update:semver-minor' || steps.metadata.outputs.update-type == 'version-update:semver-patch')
+        run: gh pr review --approve "$PR_URL"
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Enable auto-merge for Dependabot PRs
+        if: |
+          steps.metadata.outputs.package-ecosystem != 'docker' &&
+          (steps.metadata.outputs.update-type == 'version-update:semver-minor' || steps.metadata.outputs.update-type == 'version-update:semver-patch')
+        run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

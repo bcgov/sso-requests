@@ -36,6 +36,7 @@ interface DataProps {
   appUrl: string;
   usesBcServicesCardIdp?: boolean;
   usesBcgovIdirIdp?: boolean;
+  entraApplications?: string;
 }
 
 export const render = async (originalData: DataProps): Promise<RenderResult> => {

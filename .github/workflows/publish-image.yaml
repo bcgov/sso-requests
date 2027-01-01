@@ -82,6 +82,11 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      - name: Install Helm
+        uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e
+        with:
+          version: 'v3.22.1'
+
       - name: Print tag
         run: |
           echo "Using tag: ${{ needs.set-tag.outputs.tag }}"

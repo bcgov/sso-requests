@@ -46,6 +46,16 @@ const enqueue = async (payload: any = formDataProd, options: any = {}) => {
   return { request, ...result };
 };
 
+const createEntraClient = (requestId: number, appName: string, environment = 'dev') =>
+  models.entraClient.create({
+    requestId,
+    appName,
+    environment,
+    appId: `${environment}-app-id`,
+    servicePrincipalId: `${environment}-service-principal-id`,
+    keyThumbprint: `${environment}-thumbprint`,
+  });
+
 describe('Integration workflow - happy path', () => {
   beforeEach(async () => {
     await cleanUpDatabaseTables();
@@ -89,6 +99,7 @@ describe('Integration workflow - happy path', () => {
     const emailResults = createMockSendEmail();
 
     const { request, workflowId } = await enqueue();
+    await createEntraClient(request.id, 'CITZ-CSD-Test-1-Dev');
     await runWorkflow(workflowId);
 
     expect(kcClientSpy).toHaveBeenCalledTimes(3);
@@ -105,6 +116,7 @@ describe('Integration workflow - happy path', () => {
 
     expect(emailResults).toHaveLength(1);
     expect(emailResults[0].code).toBe(EMAILS.CREATE_INTEGRATION_APPLIED);
+    expect(emailResults[0].body).toContain('Entra Applications: </strong>CITZ-CSD-Test-1-Dev');
 
     // The engine records the plan step and the operation's outcome, under the workflow's correlation id.
     const events = await getEventsByRequestId(request.id);
@@ -138,6 +150,7 @@ describe('Integration workflow - happy path', () => {
       actorType: 'system',
       requestId: request.id,
     });
+    await createEntraClient(request.id, 'CITZ-CSD-Test-1-Prod', 'prod');
 
     const emailResults = createMockSendEmail();
     const { workflowId } = await enqueueRequestWorkflow({ ...formDataProd, id: request.id } as any);
@@ -148,6 +161,7 @@ describe('Integration workflow - happy path', () => {
 
     expect(emailResults).toHaveLength(1);
     expect(emailResults[0].code).toBe(EMAILS.UPDATE_INTEGRATION_APPLIED);
+    expect(emailResults[0].body).toContain('Entra Applications: </strong>CITZ-CSD-Test-1-Prod');
 
     kcClientSpy.mockRestore();
   });

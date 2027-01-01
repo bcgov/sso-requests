@@ -934,14 +934,14 @@ describe('P2P Services Form', () => {
     await waitFor(() => expect(screen.queryByTestId('stage-p-2-p-services')).toBeNull());
   });
 
-  it('Does not load approved/pending access when the P2P subsystem is not registered', async () => {
+  it('Loads approved/pending access even when the P2P subsystem is not registered', async () => {
     mockP2pSubsytemStatusResponse = { status: 'not-registered' };
     setUpRender({ ...defaultRender, p2pEnabled: true, status: 'applied' }, userSession);
     await act(async () => {});
 
     expect(getP2pSubsytemStatus).toHaveBeenCalledWith(0);
-    expect(getP2pAllowedAccessForClient).not.toHaveBeenCalledWith(expect.anything(), 0, 'approved');
-    expect(getP2pAllowedAccessForClient).not.toHaveBeenCalledWith(expect.anything(), 0, 'pending');
+    expect(getP2pAllowedAccessForClient).toHaveBeenCalledWith(expect.anything(), 0, 'approved');
+    expect(getP2pAllowedAccessForClient).toHaveBeenCalledWith(expect.anything(), 0, 'pending');
   });
 });
 
